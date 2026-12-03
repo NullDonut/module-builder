@@ -1,6 +1,6 @@
-Patches: MorpheApp/morphe-patches/patches-2.5.0-dev.8.mpp
-Patches changelog: https://github.com/MorpheApp/morphe-patches/releases/tag/v2.5.0-dev.8
-CLI: MorpheApp/morphe-cli/morphe-desktop-2.6.0-dev.1-all.jar
+Patches: MorpheApp/morphe-patches/patches-2.5.0-dev.9.mpp
+Patches changelog: https://github.com/MorpheApp/morphe-patches/releases/tag/v2.5.0-dev.9
+CLI: MorpheApp/morphe-cli/morphe-desktop-2.6.3-all.jar
 YT-Music-Morphe: 9.30.53
 YouTube-Morphe: 21.30.216
 
