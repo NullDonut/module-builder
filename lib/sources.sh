@@ -97,7 +97,7 @@ normalize_dlurl() {
 }
 
 # Return the source-specific locator. Most sources use <name>-dlurl; implicit
-# sources such as goopdl resolve their locator from the app table instead.
+# sources such as gplaydl resolve their locator from the app table instead.
 source_locator() {
 	local table=$1 src=$2 locator fn
 	locator=$(config_get_effective "$table" "${src}-dlurl" "")

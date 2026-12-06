@@ -12,11 +12,11 @@ Author: **shivanshbansal** — [github.com/NullDonut](https://github.com/NullDon
 
 - Builds **APKs**, **modules**, or both (`build-mode = "both"`).
 - Keeps the revanced-morphe-builder config shape; replace `apkmirror-dlurl`
-  with `pkg-name` for goopdl.
+  with `pkg-name` for gplaydl.
 - Automatic Google Play version discovery and split-APK downloads through
-  [goopdl](https://github.com/Villoh/goopdl); splits are merged for patching and
-  kept as an `.apkm` bundle for modules. `direct`, `archive` and `uptodown`
-  remain as fallbacks.
+  [gplaydl](https://github.com/rehmatworks/gplaydl) and your own linked account;
+  splits are merged for patching and kept as an `.apkm` bundle for modules.
+  `direct`, `archive` and `uptodown` remain as fallbacks.
 - Reusable presets and table inheritance (`inherits = "Base"`).
 - Pluggable download sources in `sources/` and `plugins/sources/`.
 - Hooks before builds, after patching and after module packaging.
@@ -48,7 +48,7 @@ Outputs are written to `build/`.
 
 - `bash` 5.1+ (for optional parallel jobs)
 - `jq`, `curl`, `zip`, `unzip`, a JDK (21+)
-- [goopdl](https://github.com/Villoh/goopdl) (`python3 -m pip install goopdl`)
+- [gplaydl](https://github.com/rehmatworks/gplaydl) (`python3 -m pip install gplaydl`)
   for automatic Google Play downloads
 - The bundled `bin/` tools: `tq` (TOML), `htmlq`, `aapt2`, `apksigner.jar`
 
@@ -56,18 +56,17 @@ On Termux:
 
 ```bash
 pkg install jq curl zip unzip openjdk-21 aapt2 python
-python3 -m pip install goopdl
+python3 -m pip install gplaydl
 ```
 
 ### Google Play from CI
 
-Aurora's public token dispenser returns HTTP 403 to many datacenter IPs,
-including GitHub-hosted runners. Use either a throwaway Google account
-(`GOOPDL_ACCOUNT_EMAIL` + `GOOPDL_AAS_TOKEN`) or a residential proxy
-(`GOOPDL_PROXY`); the bundled workflow reads both from repository secrets.
-If neither is set, goopdl cannot authenticate and the build falls through to
-the `archive`/`direct` sources. See
-[CONFIG.md](CONFIG.md#goopdl-from-ci-or-a-datacenter-ip).
+gplaydl uses the account you linked in its Authenticator app. Copy its
+per-machine API key into the repository secret `GPLAYDL_API_KEY`; the bundled
+workflow installs gplaydl and passes the secret to the build. No Aurora
+dispenser or residential proxy is involved. If no key is configured, gplaydl
+is skipped and the build falls through to `archive`/`direct`.
+See [CONFIG.md](CONFIG.md#using-an-existing-gplaydl-account).
 
 ## Commands
 
@@ -96,7 +95,7 @@ bash tests/test_builder.sh
 ```
 
 The suite is offline: it loads JSON and TOML configs, checks inheritance and
-presets, exercises the source registry and goopdl adapter with a fake binary,
+presets, exercises the source registry and gplaydl adapter with a fake binary,
 packages a module with a fake APK, verifies output names and hooks, and mocks
 the GitHub API for `--config-update`.
 
@@ -115,7 +114,7 @@ patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 ```
 
-Adding an app is just another table. `pkg-name` lets goopdl find and download
+Adding an app is just another table. `pkg-name` lets gplaydl find and download
 the latest version; URL sources are optional fallbacks. Reuse settings with a
 preset:
 

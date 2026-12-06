@@ -409,132 +409,153 @@ fallback_out=$(
 )
 assert_eq "APK" "$fallback_out"
 
-testcase "goopdl source reads the latest Google Play version"
-cat >"$SANDBOX/config-goopdl.json" <<'EOF'
-{"GoopApp": {"pkg-name": "com.example.goop", "arch": "arm64-v8a"}}
+testcase "gplaydl source reads the latest Google Play version"
+cat >"$SANDBOX/config-gplaydl.json" <<'EOF'
+{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key"}}
 EOF
-cat >"$SANDBOX/goopdl" <<'EOF'
+cat >"$SANDBOX/gplaydl" <<'EOF'
 #!/usr/bin/env bash
 set -e
 original_args=$*
+if [ -n "${GPLAYDL_ARGS_LOG-}" ]; then
+	printf '%s\n' "${original_args}" >>"$GPLAYDL_ARGS_LOG"
+fi
+if [ -n "${GPLAYDL_KEY_LOG-}" ]; then
+	printf '%s\n' "${GPLAYDL_API_KEY-}" >>"$GPLAYDL_KEY_LOG"
+fi
 cmd=$1
 shift
-out="" pkg="" splits=0
-while [ "$#" -gt 0 ]; do
-	case "$1" in
-	--output | -o) out=$2; shift 2 ;;
-	--version | -v) shift 2 ;;
-	--arch | -a) shift 2 ;;
-	--country | -c | --dispenser | -d | --proxy | -p | --profile | --stable | -s) shift 2 ;;
-	--splits) splits=1; shift ;;
-	--no-splits | --no-extras) shift ;;
-	*) pkg=$1; shift ;;
-	esac
-done
-if [ -n "${GOOPDL_ARGS_LOG-}" ]; then
-	printf '%s\n' "$original_args" >>"$GOOPDL_ARGS_LOG"
-fi
 case "$cmd" in
-latest) printf 'Profile: fake\n\033[1;32mLatest:\033[0m 9.9.9 (999)\n' ;;
+info)
+	printf '┏━━━━━┓\n┃ App ┃\n┡━━━━━┩\n│ Package │ %s │\n│ Version │ 9.9.9 (999) │\n└─────┘\n' "$1"
+	;;
 download)
+	out="." pkg="" version=""
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		--output | -o) out=$2; shift 2 ;;
+		--version | -v) version=$2; shift 2 ;;
+		--arch | -a | --dispenser | -d | --email | -e) shift 2 ;;
+		--no-extras) shift ;;
+		*) pkg=$1; shift ;;
+		esac
+	done
 	mkdir -p "$out"
-	printf 'APK' >"$out/${pkg}-999.apk"
-	if [ "$splits" = 1 ]; then
-		printf 'SPLIT' >"$out/${pkg}-999-config.arm64_v8a.apk"
-	fi
+	printf 'APK' >"$out/${pkg}-${version}.apk"
+	printf 'SPLIT' >"$out/${pkg}-${version}-config.arm64_v8a.apk"
 	;;
 *) exit 1 ;;
 esac
 EOF
-chmod +x "$SANDBOX/goopdl"
-config_load "$SANDBOX/config-goopdl.json"
-goopdl_latest=$( (
-	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
-	GOOPDL_BIN="$SANDBOX/goopdl"
-	SOURCE_CONTEXT_TABLE=GoopApp
-	source_goopdl_resp "com.example.goop"
-	source_goopdl_versions
+chmod +x "$SANDBOX/gplaydl"
+config_load "$SANDBOX/config-gplaydl.json"
+gplaydl_latest=$( (
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_versions
 ) )
-assert_eq "9.9.9" "$goopdl_latest"
+assert_eq "9.9.9" "$gplaydl_latest"
 
-testcase "goopdl forwards proxy settings from the environment"
-goopdl_args="$SANDBOX/temp/goopdl-proxy-args.log"
-: >"$goopdl_args"
-config_load "$SANDBOX/config-goopdl.json"
+testcase "gplaydl forwards the linked API key to the CLI"
+gplaydl_key="$SANDBOX/temp/gplaydl-key.log"
+: >"$gplaydl_key"
+config_load "$SANDBOX/config-gplaydl.json"
 (
-	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
-	export GOOPDL_ARGS_LOG="$goopdl_args"
-	GOOPDL_BIN="$SANDBOX/goopdl"
-	GOOPDL_PROXY="socks5://127.0.0.1:1080"
-	GOOPDL_COUNTRY="IN"
-	SOURCE_CONTEXT_TABLE=GoopApp
-	source_goopdl_resp "com.example.goop"
-	source_goopdl_versions >/dev/null
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	export GPLAYDL_KEY_LOG="$gplaydl_key"
+	unset GPLAYDL_API_KEY
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_versions >/dev/null
 )
-assert_file_contains "$goopdl_args" "--proxy socks5://127.0.0.1:1080"
-assert_file_contains "$goopdl_args" "--country IN"
+assert_file_contains "$gplaydl_key" "cfg-key"
 
-testcase "goopdl environment settings override config values"
-cat >"$SANDBOX/config-goopdl-proxy.json" <<'EOF'
-{"GoopApp": {"pkg-name": "com.example.goop", "goopdl-proxy": "http://config:3128", "goopdl-country": "US"}}
-EOF
-goopdl_args="$SANDBOX/temp/goopdl-override-args.log"
-: >"$goopdl_args"
-config_load "$SANDBOX/config-goopdl-proxy.json"
+testcase "gplaydl forwards dispenser settings from the environment"
+gplaydl_args="$SANDBOX/temp/gplaydl-dispenser-args.log"
+: >"$gplaydl_args"
+config_load "$SANDBOX/config-gplaydl.json"
 (
-	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
-	export GOOPDL_ARGS_LOG="$goopdl_args"
-	GOOPDL_BIN="$SANDBOX/goopdl"
-	GOOPDL_PROXY="socks5://env:1080"
-	GOOPDL_COUNTRY="IN"
-	SOURCE_CONTEXT_TABLE=GoopApp
-	source_goopdl_resp "com.example.goop"
-	source_goopdl_versions >/dev/null
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	export GPLAYDL_ARGS_LOG="$gplaydl_args"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	GPLAYDL_DISPENSER="https://dispenser.test"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_versions >/dev/null
 )
-assert_file_contains "$goopdl_args" "--proxy socks5://env:1080"
-assert_file_contains "$goopdl_args" "--country IN"
-assert_file_not_contains "$goopdl_args" "http://config:3128"
-assert_file_not_contains "$goopdl_args" "--country US"
+assert_file_contains "$gplaydl_args" "--dispenser https://dispenser.test"
 
-testcase "goopdl explains dispenser 403 failures"
-cat >"$SANDBOX/goopdl-403" <<'EOF'
-#!/usr/bin/env bash
-printf 'Dispenser returned HTTP 403\n' >&2
-exit 1
+testcase "gplaydl environment settings override config values"
+cat >"$SANDBOX/config-gplaydl-override.json" <<'EOF'
+{"GplayApp": {"pkg-name": "com.example.gplay", "gplaydl-dispenser": "https://config.test", "gplaydl-email": "config@example.com"}}
 EOF
-chmod +x "$SANDBOX/goopdl-403"
-config_load "$SANDBOX/config-goopdl.json"
-goopdl_error=$(
-	(
-		. "${PROJECT_ROOT}/sources/05-goopdl.sh"
-		GOOPDL_BIN="$SANDBOX/goopdl-403"
-		SOURCE_CONTEXT_TABLE=GoopApp
-		source_goopdl_resp "com.example.goop"
-		source_goopdl_versions
-	) 2>&1 >/dev/null
+gplaydl_args="$SANDBOX/temp/gplaydl-override-args.log"
+: >"$gplaydl_args"
+config_load "$SANDBOX/config-gplaydl-override.json"
+(
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	export GPLAYDL_ARGS_LOG="$gplaydl_args"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	GPLAYDL_DISPENSER="https://env.test"
+	GPLAYDL_EMAIL="env@example.com"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	merge_splits() { :; }
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_versions >/dev/null
+	source_gplaydl_download "com.example.gplay" "9.9.9" "$SANDBOX/temp/override.apk" "arm64-v8a" ""
 )
-assert_contains "GOOPDL_PROXY" "$goopdl_error"
-assert_contains "GOOPDL_AAS_TOKEN" "$goopdl_error"
+assert_file_contains "$gplaydl_args" "--dispenser https://env.test"
+assert_file_contains "$gplaydl_args" "--email env@example.com"
+assert_file_not_contains "$gplaydl_args" "https://config.test"
+assert_file_not_contains "$gplaydl_args" "config@example.com"
 
-testcase "goopdl source downloads into the requested APK path"
-goopdl_out="$SANDBOX/temp/goopdl-output.apk"
-rm -f "$goopdl_out"
+testcase "gplaydl is skipped without a linked key"
+cat >"$SANDBOX/config-gplaydl-nokey.json" <<'EOF'
+{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a"}}
+EOF
+mkdir -p "$SANDBOX/empty-home"
+gplaydl_ready=$(
+	config_load "$SANDBOX/config-gplaydl-nokey.json"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	unset GPLAYDL_API_KEY
+	export HOME="$SANDBOX/empty-home"
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	source_gplaydl_locator GplayApp >/dev/null 2>&1 && printf yes || printf no
+)
+assert_eq "no" "$gplaydl_ready"
+
+testcase "old goopdl source names map to gplaydl"
+goopdl_alias=$(
+	SOURCES_DIR="$PROJECT_ROOT/sources"
+	PLUGIN_DIR="$SANDBOX/empty-plugins"
+	load_sources
+	source_canonical goopdl
+)
+assert_eq "gplaydl" "$goopdl_alias"
+
+testcase "gplaydl source downloads into the requested APK path"
+gplaydl_out="$SANDBOX/temp/gplaydl-output.apk"
+rm -f "$gplaydl_out"
 if (
-	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
-	GOOPDL_BIN="$SANDBOX/goopdl"
-	SOURCE_CONTEXT_TABLE=GoopApp
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	GPLAYDL_API_KEY="cfg-key"
+	SOURCE_CONTEXT_TABLE=GplayApp
 	merge_splits() { unzip -p "$1" '*-999.apk' >"$2"; }
-	source_goopdl_resp "com.example.goop"
-	source_goopdl_download "com.example.goop" "9.9.9" "$goopdl_out" "arm64-v8a" ""
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_download "com.example.gplay" "9.9.9" "$gplaydl_out" "arm64-v8a" ""
 ); then
-	assert_file_contains "$goopdl_out" "APK"
+	assert_file_contains "$gplaydl_out" "APK"
 else
-	fail "goopdl download failed"
+	fail "gplaydl download failed"
 fi
 
-testcase "goopdl keeps a split bundle for module stock"
-assert_zip_contains "$goopdl_out.apkm" "com.example.goop-999.apk"
-assert_zip_contains "$goopdl_out.apkm" "com.example.goop-999-config.arm64_v8a.apk"
+testcase "gplaydl keeps a split bundle for module stock"
+assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999.apk"
+assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999-config.arm64_v8a.apk"
 
 testcase "merge_splits verifies the base APK before merging"
 merge_result=$(
@@ -589,13 +610,13 @@ source_delta_versions() { printf '9.9.9\n'; }
 source_delta_download() { return 0; }
 EOF
 implicit_pkg=$(
-	config_load "$SANDBOX/config-goopdl.json"
+	config_load "$SANDBOX/config-gplaydl.json"
 	SOURCES_DIR="$SANDBOX/implicit-sources"
 	PLUGIN_DIR="$SANDBOX/implicit-plugins"
 	load_sources
-	source_query_resolve_pkg GoopApp
+	source_query_resolve_pkg GplayApp
 )
-assert_eq "com.example.goop" "$implicit_pkg"
+assert_eq "com.example.gplay" "$implicit_pkg"
 
 testcase "direct source parses <package>-<version>-<arch>.apk"
 direct_ok=$( ( . "${PROJECT_ROOT}/sources/10-direct.sh"

@@ -3,7 +3,7 @@
 `module-builder` accepts a TOML file (default `config.toml`) or a JSON file.
 Every table other than the root table is an app, unless it is marked as a preset.
 All keys are optional except that each enabled app needs a `pkg-name` for
-automatic Google Play downloads (goopdl) or at least one other download source
+automatic Google Play downloads (gplaydl) or at least one other download source
 (`<source>-dlurl`) or a local `stock-apk`.
 
 > [!WARNING]
@@ -36,12 +36,9 @@ every app.
 | `cli-version` | `latest` | `latest`, `dev`, or a tag/version. |
 | `rv-brand` | `ReVanced` | Brand name used in APK/module names and patch behavior. |
 | `dpi` | `nodpi anydpi` | DPI variants to search, in order (Uptodown). |
-| `download-sources` | plugin order | Restrict/reorder source names, e.g. `"goopdl direct archive"`. |
-| `goopdl-country` | empty | Optional goopdl country code. |
-| `goopdl-dispenser` | empty | Optional goopdl token dispenser URL. |
-| `goopdl-proxy` | empty | Optional goopdl proxy URL. |
-| `goopdl-profile` | empty | Optional goopdl device profile. |
-| `goopdl-stable` | `3` | goopdl probe stability threshold for `latest`. |
+| `download-sources` | plugin order | Restrict/reorder source names, e.g. `"gplaydl direct archive"`. |
+| `gplaydl-dispenser` | linked/default | Optional gplaydl dispenser URL. |
+| `gplaydl-email` | linked account | Pick one linked account when several exist. |
 | `keystore` | `ks.keystore` | APK signing keystore. |
 | `keystore-password` | `123456789` | Keystore password. |
 | `keystore-entry-password` | same as keystore password | Key password. |
@@ -55,9 +52,9 @@ every app.
 | `module-name-format` | `{app}-{brand}-module-v{version}-{arch}.zip` | Module output template. |
 | `update-json-base-url` | GitHub raw `update` branch | Base URL for `updateJson`. |
 
-`GOOPDL_COUNTRY`, `GOOPDL_DISPENSER`, `GOOPDL_PROXY`, `GOOPDL_PROFILE` and
-`GOOPDL_STABLE` override the matching `goopdl-*` key. Use them to keep proxy
-credentials out of `config.toml`.
+`GPLAYDL_DISPENSER` and `GPLAYDL_EMAIL` override the matching `gplaydl-*`
+key. `GPLAYDL_API_KEY` supplies the key issued by `gplaydl link`; prefer the
+environment there so the key never lands in `config.toml`.
 
 ## App keys
 
@@ -69,7 +66,7 @@ credentials out of `config.toml`.
 | `version` | `auto` | `auto`, `experimental`, `latest`, or an explicit version. |
 | `arch` | `all` | `all`, `both`, `arm64-v8a`, `arm-v7a`, `x86`, `x86_64`. `both` builds arm64 and arm. |
 | `include-stock` | `merged` | `merged`, `split` or `disable`. Stock APK included in the module. |
-| `pkg-name` | auto | Package name. Required by goopdl; otherwise detected from the download source. |
+| `pkg-name` | auto | Package name. Required by gplaydl; otherwise detected from the download source. |
 | `dpi` | global | DPI preference for Uptodown. |
 | `excluded-patches` | empty | Quoted, whitespace-separated patch names to exclude. |
 | `included-patches` | empty | Quoted, whitespace-separated non-default patches to include. |
@@ -153,42 +150,46 @@ The bundled sources are:
 
 | Source | Config key | Notes |
 | --- | --- | --- |
-| `goopdl` | `pkg-name` | Automatic Google Play downloads via [goopdl](https://github.com/Villoh/goopdl). Split APKs are merged into one APK and kept as an `.apkm` bundle. No `<source>-dlurl` needed. |
+| `gplaydl` | `pkg-name` | Google Play downloads through [gplaydl](https://github.com/rehmatworks/gplaydl) and your own linked account. Split APKs are merged into one APK and kept as an `.apkm` bundle. No `<source>-dlurl` needed. |
 | `direct` | `direct-dlurl` | URL must end in `<package>-<version>-<arch>.apk` or `.apkm`. |
 | `archive` | `archive-dlurl` | archive.org item directory. |
 | `uptodown` | `uptodown-dlurl` | Uses `dpi` and `arch` to pick a variant. |
 
-Sources are tried in priority order: `goopdl`, `direct`, `archive`, then
-`uptodown`. A source is skipped when it has no locator (for goopdl, an empty
-`pkg-name`). If `goopdl` cannot reach Google Play, the build falls back to the
-configured URL sources.
+Sources are tried in priority order: `gplaydl`, `direct`, `archive`, then
+`uptodown`. A source is skipped when it has no locator. gplaydl has no locator
+when it is not installed, has no linked key, or the app has no `pkg-name`. If
+gplaydl cannot download, the build falls back to the configured URL sources.
 
-### goopdl from CI or a datacenter IP
+### Using an existing gplaydl account
 
-goopdl's anonymous mode gets a token from Aurora Store's public dispenser.
-That dispenser returns HTTP 403 to many cloud/datacenter IP ranges, including
-GitHub-hosted runners; goopdl cannot change this. Pick one of these:
+gplaydl 4.x uses your own Google account through its Authenticator app and a
+per-machine API key. It does not use Aurora's anonymous token pool.
 
-1. **Google account mode (no proxy, recommended).** Create a throwaway Google
-   account, then get its AAS token on a residential machine with
-   `goopdl auth login --print` (or the [goopdl-auth](https://github.com/Villoh/goopdl-auth)
-   Android app). Add repository secrets `GOOPDL_ACCOUNT_EMAIL` and
-   `GOOPDL_AAS_TOKEN`. goopdl then signs in to Google directly and skips the
-   dispenser. The token is long-lived; changing the account password revokes
-   it. Never use your main account.
-2. **Residential proxy.** Add a repository secret `GOOPDL_PROXY`, for example
-   `http://user:pass@host:port` or `socks5://host:port`. The bundled workflow
-   passes it to every goopdl call. goopdl uses it for the dispenser, sign-in
-   and Play API requests; the final APK download still comes from the runner's
-   own IP, so it does not consume proxy bandwidth. A `{region}` placeholder is
-   rotated by goopdl.
-3. **URL fallback.** Keep `archive-dlurl` or `direct-dlurl` configured. A
-   blocked goopdl falls through and the build continues from the fallback.
+- **Local:** install `gplaydl`, add the account in the Authenticator app, and
+  run `gplaydl link` once. The key is stored in
+  `~/.config/gplaydl/config.json`; the source picks it up automatically.
+- **CI:** copy the `api_key` from that file into the repository secret
+  `GPLAYDL_API_KEY`. The bundled workflow installs gplaydl and passes the
+  secret to the build.
 
-The workflow in this repository reads `GOOPDL_PROXY`,
-`GOOPDL_ACCOUNT_EMAIL` and `GOOPDL_AAS_TOKEN` from repository secrets. Set the
-two account secrets together; a partial pair is rejected by goopdl. For local
-use, export the same variables before `./build.sh`.
+  ```bash
+  jq -r .api_key ~/.config/gplaydl/config.json
+  gh secret set GPLAYDL_API_KEY
+  ```
+
+- **Self-hosted dispenser:** set repository variable `GPLAYDL_DISPENSER` (or
+  `gplaydl-dispenser` in the app table). If several accounts are linked, set
+  `GPLAYDL_EMAIL` or `gplaydl-email`.
+- **No key:** gplaydl is skipped and the build uses `direct`/`archive`
+  fallbacks.
+
+gplaydl resolves a version string to its Play version code through `gplaydl
+info`, so it can only fetch the version Play currently serves. If a patch
+targets an older release, configure `archive-dlurl` or `direct-dlurl` for it.
+
+The API key is a credential for the linked dispenser. Never commit it.
+gplaydl warns that Google may restrict accounts used by unofficial clients,
+so use a separate account.
 
 A plugin lives in `sources/` or `plugins/sources/` and must set `SOURCE_NAME`
 and implement:
@@ -209,7 +210,7 @@ SOURCE_IMPLICIT=1               # available without <name>-dlurl
 ```
 
 An implicit source may implement `source_<name>_locator <table>` to derive its
-locator from the app table; goopdl returns `pkg-name` this way. During a query,
+locator from the app table; gplaydl returns `pkg-name` this way. During a query,
 `SOURCE_CONTEXT_TABLE` is set to the app table so plugins can read app keys.
 
 Plugins use `__SOURCE_<NAME>_*` globals for response data. Callers go through

@@ -1,7 +1,7 @@
 # module-builder example config
 #
 # Copy this file to config.toml and edit it. All keys are optional except that
-# each enabled app needs a package name (`pkg-name`) for goopdl or at least one
+# each enabled app needs a package name (`pkg-name`) for gplaydl or at least one
 # other download source (or a local stock-apk).
 #
 # Values are TOML: strings use "double quotes" or 'single quotes'; multiline
@@ -28,22 +28,20 @@ rv-brand = "ReVanced"
 dpi = "nodpi anydpi"               # uptodown dpi preference
 
 # Optional: restrict/reorder the download source registry. The default order is
-# goopdl (automatic Google Play) then direct, archive and uptodown. goopdl only
-# needs pkg-name; it needs no <source>-dlurl.
-# download-sources = "goopdl direct archive"
+# gplaydl (automatic Google Play) then direct, archive and uptodown. gplaydl only
+# needs pkg-name; it needs no <source>-dlurl. It is skipped when the CLI is not
+# installed or no account key is linked.
+# download-sources = "gplaydl direct archive"
 
-# Optional goopdl tuning. See https://github.com/Villoh/goopdl.
-# The environment variables GOOPDL_COUNTRY, GOOPDL_DISPENSER, GOOPDL_PROXY,
-# GOOPDL_PROFILE and GOOPDL_STABLE override these keys. In CI, use secrets
-# instead of committing proxy credentials:
-#   GOOPDL_PROXY="socks5://user:pass@host:1080"
-#   GOOPDL_ACCOUNT_EMAIL="throwaway@example.com"
-#   GOOPDL_AAS_TOKEN="aas_et/..."
-# goopdl-country = "US"
-# goopdl-dispenser = "https://auroraoss.com/api/auth"
-# goopdl-proxy = "socks5://host:1080"
-# goopdl-profile = "Galaxy S25 Ultra"
-# goopdl-stable = 3
+# Optional gplaydl tuning. See https://github.com/rehmatworks/gplaydl.
+# Link an account once with `gplaydl link`; the key lands in
+# ~/.config/gplaydl/config.json. GPLAYDL_API_KEY overrides it (use a CI secret).
+# GPLAYDL_DISPENSER and GPLAYDL_EMAIL override the matching keys below.
+#   GPLAYDL_API_KEY="..."
+#   GPLAYDL_DISPENSER="https://dispenser.example.com"
+#   GPLAYDL_EMAIL="builder@example.com"
+# gplaydl-dispenser = "https://dispenser.example.com"
+# gplaydl-email = "builder@example.com"
 
 # Signing (the repository ships throwaway keys for reproducible builds).
 keystore = "ks.keystore"
@@ -108,7 +106,7 @@ archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.y
 # update-check-patch-url = "https://github.com/owner/repo/releases/latest/download/patch.mpp"
 # stock-apk = "downloads/youtube-stock.apk"
 # dpi = "nodpi anydpi 360-480dpi"
-# download-sources = "goopdl direct archive"
+# download-sources = "gplaydl direct archive"
 
 [YT-Music]
 inherits = "Base"
