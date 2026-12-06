@@ -91,13 +91,8 @@ config_resolve_table() {
 		abort "Config table '${table}' does not exist"
 	fi
 
-	if parents=$(config_get_raw "$table" inherits 2>/dev/null); then
-		:
-	elif parents=$(config_get_raw "$table" extends 2>/dev/null); then
-		:
-	else
-		parents=""
-	fi
+	parents=$(config_get_raw "$table" inherits 2>/dev/null ||
+		config_get_raw "$table" extends 2>/dev/null || :)
 
 	while IFS= read -r parent; do
 		[ -n "$parent" ] || continue
@@ -173,13 +168,8 @@ config_ancestors() {
 	*" $table "*) return 0 ;;
 	esac
 	printf '%s\n' "$table"
-	if parents=$(config_get_raw "$table" inherits 2>/dev/null); then
-		:
-	elif parents=$(config_get_raw "$table" extends 2>/dev/null); then
-		:
-	else
-		return 0
-	fi
+	parents=$(config_get_raw "$table" inherits 2>/dev/null ||
+		config_get_raw "$table" extends 2>/dev/null || :)
 	while IFS= read -r parent; do
 		[ -n "$parent" ] || continue
 		config_ancestors "$parent" "$stack $table"

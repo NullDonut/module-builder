@@ -170,7 +170,6 @@ am force-stop "$PKG_NAME"
 
 ui_print "* Optimizing $PKG_NAME"
 cmd package compile -m speed-profile -f "$PKG_NAME" >/dev/null 2>&1
-# nohup cmd package compile -m speed-profile -f "$PKG_NAME" >/dev/null 2>&1
 
 if [ "$KSU" ]; then
 	DUMPSYS=$(dumpsys package "$PKG_NAME" 2>&1)

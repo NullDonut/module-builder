@@ -103,13 +103,6 @@ isoneof() {
 	return 1
 }
 
-trim() {
-	local s=$1
-	s="${s#"${s%%[![:space:]]*}"}"
-	s="${s%"${s##*[![:space:]]}"}"
-	printf '%s' "$s"
-}
-
 # Lowercase and turn spaces into dashes. Keeps characters that are safe for
 # filenames and module IDs.
 sanitize_name() {
@@ -256,10 +249,6 @@ java_cmd() { "${JAVA_CMD[@]}" "$@"; }
 resolve_prebuilt() {
 	local kind=$1 src=$2 ver=${3-}
 	local dir rv_rel name_ver resp tag_name asset name url file
-	local cl_dir="${TEMP_DIR}/${src%/*}"
-	cl_dir="${cl_dir,,}-rv"
-	mkdir -p "$cl_dir"
-
 	dir="${TEMP_DIR}/${src%/*}"
 	dir="${dir,,}-rv"
 	mkdir -p "$dir"
@@ -451,6 +440,7 @@ patches_list() {
 
 get_patch_last_supported_ver() {
 	local list_patches=$1 pkg_name=$2 inc_sel=$3 is_experimental=$4
+	local cli_jar=$5 patches_jar=$6
 	local op ver vers="" NL=$'\n' line
 
 	if [ -n "$inc_sel" ]; then

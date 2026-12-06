@@ -15,7 +15,7 @@ CONFIG_BACKUP="${OUT_DIR}/config.toml"
 pr() { printf '\033[0;32m[+] %s\033[0m\n' "$1"; }
 warn() { printf '\033[0;33m[!] %s\033[0m\n' "$1" >&2; }
 ask() {
-	local y
+	local y n
 	for ((n = 0; n < 3; n++)); do
 		pr "$1 [y/n]"
 		if read -r y; then

@@ -96,13 +96,6 @@ source_names_for() {
 	done
 }
 
-source_has_url() {
-	local table=$1 src=$2
-	local url
-	url=$(config_get_effective "$table" "${src}-dlurl" "")
-	[ -n "$url" ]
-}
-
 source_url() {
 	local table=$1 src=$2 url
 	url=$(config_get_effective "$table" "${src}-dlurl" "")
@@ -153,16 +146,3 @@ source_download() {
 	source_call "$src" download "$@"
 }
 
-# Print a human-readable list of available sources and whether they are
-# configured for an app.
-source_report() {
-	local table=$1 src url
-	for src in "${DEFAULT_SOURCE_LIST[@]}"; do
-		url=$(config_get_effective "$table" "${src}-dlurl" "" 2>/dev/null || :)
-		if [ -n "$url" ]; then
-			printf '    %-10s %s\n' "$src" "$url"
-		else
-			printf '    %-10s (not configured)\n' "$src"
-		fi
-	done
-}

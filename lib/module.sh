@@ -17,16 +17,6 @@ module_arch_slug() {
 	esac
 }
 
-module_config_arch() {
-	case "$1" in
-	arm64-v8a) printf 'arm64' ;;
-	arm-v7a) printf 'arm' ;;
-	x86_64) printf 'x64' ;;
-	x86) printf 'x86' ;;
-	*) printf '' ;;
-	esac
-}
-
 module_id_base() {
 	local table=$1 id
 	if id=$(config_get_effective "$table" module-id 2>/dev/null) && [ -n "$id" ]; then
@@ -87,7 +77,7 @@ module_config_write() {
 	cat >"${dir}/config" <<EOF
 PKG_NAME=$(sh_quote "$pkg_name")
 PKG_VER=$(sh_quote "$version")
-MODULE_ARCH=$(sh_quote "$(module_config_arch "$arch")")
+MODULE_ARCH=$(sh_quote "$(module_arch_slug "$arch")")
 MODULE_ID=$(sh_quote "$module_id")
 MODULE_NAME=$(sh_quote "$module_name")
 MODULE_AUTHOR=$(sh_quote "$module_author")
@@ -97,23 +87,16 @@ EOF
 module_prop_write() {
 	local dir=$1 table=$2 app_name=$3 rv_brand=$4 version=$5 arch=$6
 	local patches_jar=$7 module_id=$8
-	local name author description patches_ver update_json custom_version base_version
+	local name author description patches_ver update_json base_version
 	local update_enabled=${ENABLE_MODULE_UPDATE:-false} app_update
 	base_version=$version
 	name=$(config_get_effective "$table" module-name "${app_name} ${rv_brand}")
 	author=$(config_get_effective "$table" module-author "shivanshbansal")
 	patches_ver=$(module_patches_version "$patches_jar")
-
-	if description=$(config_get_effective "$table" module-description 2>/dev/null) && [ -n "$description" ]; then
-		:
-	else
-		description="${app_name} ${rv_brand} module"
-	fi
-	if custom_version=$(config_get_effective "$table" module-version 2>/dev/null) && [ -n "$custom_version" ]; then
-		version=$custom_version
-	else
-		version="${base_version} (patches ${patches_ver})"
-	fi
+	description=$(config_get_effective "$table" module-description "" 2>/dev/null)
+	[ -n "$description" ] || description="${app_name} ${rv_brand} module"
+	version=$(config_get_effective "$table" module-version "" 2>/dev/null)
+	[ -n "$version" ] || version="${base_version} (patches ${patches_ver})"
 
 	# module.prop is a line-oriented format.
 	name=${name//$'\n'/ }

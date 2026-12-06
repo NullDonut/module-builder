@@ -65,10 +65,3 @@ gh_dl() {
 	fi
 }
 
-# Fetch a URL to a file only if the file does not exist yet.
-fetch() {
-	local url=$1 out=$2
-	if [ -s "$out" ]; then return 0; fi
-	pr "Fetching '${url}'"
-	req "$url" "$out"
-}

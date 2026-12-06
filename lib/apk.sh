@@ -233,7 +233,7 @@ build_variant() {
 	local p_patcher_args="" included_patches excluded_patches exclusive_patches
 	local list_patches branding_patch="" microg_patch=""
 	local patches_jar cli_jar prebuilts patch_failed=false
-	local -a prebuilt_lines=() build_mode_arr=() apk_outputs=()
+	local -a prebuilt_lines=() build_mode_arr=()
 	local version_f arch_f app_slug brand_slug
 	local mode output apk_format module_format
 
@@ -269,10 +269,6 @@ build_variant() {
 	fi
 	log "CLI: ${cli_src}/$(basename "$cli_jar")"
 
-	# get_patch_last_supported_ver uses these globals.
-	cli_jar=$cli_jar
-	patches_jar=$patches_jar
-
 	if ! pkg_name=$(resolve_pkg_name "$table"); then
 		epr "empty package name, not building ${label}."
 		return 2
@@ -305,7 +301,7 @@ build_variant() {
 	if [ "$exclusive_patches" = true ]; then p_patcher_args+=" --exclusive"; fi
 
 	if isoneof "$version_mode" "auto" "experimental"; then
-		if ! version=$(get_patch_last_supported_ver "$list_patches" "$pkg_name" "$included_patches" "$is_experimental"); then
+		if ! version=$(get_patch_last_supported_ver "$list_patches" "$pkg_name" "$included_patches" "$is_experimental" "$cli_jar" "$patches_jar"); then
 			epr "Could not determine a supported version for '${label}'"
 			return 1
 		fi
@@ -319,11 +315,6 @@ build_variant() {
 	fi
 
 	dl_from=$(config_get_effective "$table" "dl-from" "")
-	if [ -z "$dl_from" ]; then
-		# If package metadata came from a source, prefer it; otherwise the
-		# source order does the right thing.
-		dl_from=""
-	fi
 
 	if [ "$get_latest_ver" = true ]; then
 		local src
@@ -493,7 +484,6 @@ build_variant() {
 				patch_failed=true
 				continue
 			}
-			apk_outputs+=("${BUILD_DIR}/${output}")
 			pr "Built ${label} (non-root): '${BUILD_DIR}/${output}'"
 		else
 			output=$(package_module "$table" "$app_name" "$pkg_name" "$version" "$arch" \
