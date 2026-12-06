@@ -42,6 +42,12 @@ dpi = "nodpi anydpi"               # uptodown dpi preference
 #   GPLAYDL_EMAIL="builder@example.com"
 # gplaydl-dispenser = "https://dispenser.example.com"
 # gplaydl-email = "builder@example.com"
+#
+# If patches target an older release than Play currently serves, pin its Play
+# version code in that app's table. The "<version>:<code>" form only applies
+# while that version is requested, so it is safe with version = "auto":
+#   version-code = "21.35.448:1561295329"
+# Without version-code, gplaydl falls through to the URL sources.
 
 # Signing (the repository ships throwaway keys for reproducible builds).
 keystore = "ks.keystore"

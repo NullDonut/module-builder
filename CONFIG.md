@@ -67,6 +67,7 @@ environment there so the key never lands in `config.toml`.
 | `arch` | `all` | `all`, `both`, `arm64-v8a`, `arm-v7a`, `x86`, `x86_64`. `both` builds arm64 and arm. |
 | `include-stock` | `merged` | `merged`, `split` or `disable`. Stock APK included in the module. |
 | `pkg-name` | auto | Package name. Required by gplaydl; otherwise detected from the download source. |
+| `version-code` | empty | Play version code for gplaydl. Pin it when the target release is older than the current Play build. |
 | `dpi` | global | DPI preference for Uptodown. |
 | `excluded-patches` | empty | Quoted, whitespace-separated patch names to exclude. |
 | `included-patches` | empty | Quoted, whitespace-separated non-default patches to include. |
@@ -184,8 +185,24 @@ per-machine API key. It does not use Aurora's anonymous token pool.
   fallbacks.
 
 gplaydl resolves a version string to its Play version code through `gplaydl
-info`, so it can only fetch the version Play currently serves. If a patch
-targets an older release, configure `archive-dlurl` or `direct-dlurl` for it.
+info`, so by default it can only fetch the version Play currently serves. If a
+patch targets an older release, pin that release's Play version code in the app
+table:
+
+```toml
+[YouTube]
+pkg-name = "com.google.android.youtube"
+version = "21.35.448"
+version-code = "21.35.448:1561295329"
+```
+
+The `"<version>:<code>"` form only applies while that version is requested, so
+`version = "auto"` stays safe when patches move to a newer release. A bare code
+(`version-code = 1561295329`) is used for every version. You can read the code
+from the APK's Play/APKMirror release listing.
+
+Without `version-code`, a version older than the current Play build falls
+through to `archive-dlurl` or `direct-dlurl`.
 
 The API key is a credential for the linked dispenser. Never commit it.
 gplaydl warns that Google may restrict accounts used by unofficial clients,

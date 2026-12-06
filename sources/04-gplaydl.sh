@@ -13,6 +13,10 @@
 #
 # Optional keys: gplaydl-dispenser and gplaydl-email. The matching
 # GPLAYDL_DISPENSER and GPLAYDL_EMAIL environment variables override them.
+# Use `version-code` in the app table to pin an older Play release. Either give
+# the code alone (always used) or a "<version>:<code>" pair (used only when that
+# version is requested), e.g. version-code = "21.35.448:1561295329". gplaydl can
+# fetch that code, while its `info` only reports the current release.
 #
 # Copyright (C) 2026 Shivansh Bansal
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -131,6 +135,7 @@ __gplaydl_info() {
 	if ! out=$(__gplaydl_run "$bin" info "$pkg" \
 		--arch "$(__gplaydl_arch "$(config_get_effective "$table" arch all)")" \
 		"${__GPLAYDL_EXTRA[@]}" 2>&1); then
+		[ -n "$out" ] && printf '%s\n' "$out" >&2
 		return 1
 	fi
 	sed $'s/\033\\[[0-9;]*m//g' <<<"$out"
@@ -154,7 +159,7 @@ __gplaydl_version_code() {
 		printf '%s' "${__SOURCE_GPLAYDL_VERSION_CODES[$key]}"
 		return 0
 	fi
-	out=$(__gplaydl_info "$pkg" 2>/dev/null) || out=""
+	out=$(__gplaydl_info "$pkg") || out=""
 	if [ -n "$out" ]; then
 		read -r found code < <(
 			sed -n 's/.*Version[^0-9]*\([0-9][^[:space:]]*\)[[:space:]]*(\([0-9][0-9]*\)).*/\1 \2/p' <<<"$out" | tail -1
@@ -164,11 +169,36 @@ __gplaydl_version_code() {
 			printf '%s' "$code"
 			return 0
 		fi
+		if [ -n "$found" ]; then
+			wpr "gplaydl serves ${found}, not ${version}. Set version-code = \"${version}:<Play version code>\" in the app table, or keep a URL fallback."
+		fi
 	fi
 	# An all-digit version may already be a Play version code.
 	case "$version" in
 	'' | *[!0-9]*) return 1 ;;
 	*) printf '%s' "$version" ;;
+	esac
+}
+
+__gplaydl_pinned_code() {
+	local table=$1 version=$2 spec pair code
+	spec=$(config_get_effective "$table" version-code "")
+	case "$spec" in
+	'') return 1 ;;
+	*[!0-9]*)
+		for pair in $spec; do
+			case "$pair" in
+			"${version}":*)
+				code=${pair#*:}
+				case "$code" in '' | *[!0-9]*) continue ;; esac
+				printf '%s' "$code"
+				return 0
+				;;
+			esac
+		done
+		return 1
+		;;
+	*) printf '%s' "$spec" ;;
 	esac
 }
 
@@ -179,7 +209,8 @@ source_gplaydl_download() {
 	[ -n "$pkg" ] || return 1
 	version=${version// /}
 	version=${version#v}
-	code=$(__gplaydl_version_code "$pkg" "$version") || return 1
+	code=$(__gplaydl_pinned_code "${SOURCE_CONTEXT_TABLE-}" "$version") ||
+		code=$(__gplaydl_version_code "$pkg" "$version") || return 1
 
 	dir="${output}.gplaydl"
 	rm -rf "$dir"

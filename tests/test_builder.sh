@@ -557,6 +557,58 @@ testcase "gplaydl keeps a split bundle for module stock"
 assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999.apk"
 assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999-config.arm64_v8a.apk"
 
+testcase "gplaydl uses a pinned Play version code"
+cat >"$SANDBOX/config-gplaydl-pinned.json" <<'EOF'
+{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key", "version-code": 123456}}
+EOF
+gplaydl_args="$SANDBOX/temp/gplaydl-pinned-args.log"
+: >"$gplaydl_args"
+config_load "$SANDBOX/config-gplaydl-pinned.json"
+pinned_ok=$(
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	export GPLAYDL_ARGS_LOG="$gplaydl_args"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	merge_splits() { :; }
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_download "com.example.gplay" "1.2.3" "$SANDBOX/temp/pinned.apk" "arm64-v8a" "" && printf yes
+)
+assert_eq "yes" "$pinned_ok"
+assert_file_contains "$gplaydl_args" "--version 123456"
+
+testcase "gplaydl applies a version:code pin only to that version"
+cat >"$SANDBOX/config-gplaydl-pair.json" <<'EOF'
+{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key", "version-code": "9.9.9:555"}}
+EOF
+gplaydl_args="$SANDBOX/temp/gplaydl-pair-args.log"
+: >"$gplaydl_args"
+config_load "$SANDBOX/config-gplaydl-pair.json"
+pair_ok=$(
+	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+	export GPLAYDL_ARGS_LOG="$gplaydl_args"
+	GPLAYDL_BIN="$SANDBOX/gplaydl"
+	SOURCE_CONTEXT_TABLE=GplayApp
+	merge_splits() { :; }
+	source_gplaydl_resp "com.example.gplay"
+	source_gplaydl_download "com.example.gplay" "9.9.9" "$SANDBOX/temp/pair.apk" "arm64-v8a" "" && printf yes
+)
+assert_eq "yes" "$pair_ok"
+assert_file_contains "$gplaydl_args" "--version 555"
+
+testcase "gplaydl suggests version-code when Play serves another release"
+config_load "$SANDBOX/config-gplaydl-nokey.json"
+gplaydl_hint=$(
+	(
+		. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
+		GPLAYDL_BIN="$SANDBOX/gplaydl"
+		GPLAYDL_API_KEY="cfg-key"
+		SOURCE_CONTEXT_TABLE=GplayApp
+		source_gplaydl_resp "com.example.gplay"
+		source_gplaydl_download "com.example.gplay" "1.2.3" "$SANDBOX/temp/hint.apk" "arm64-v8a" ""
+	) 2>&1 >/dev/null
+)
+assert_contains "version-code" "$gplaydl_hint"
+
 testcase "merge_splits verifies the base APK before merging"
 merge_result=$(
 	cd "$SANDBOX" || exit 1
