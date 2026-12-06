@@ -142,7 +142,7 @@ copy_extra_module_files() {
 
 include_stock_apk() {
 	local table=$1 include_stock=$2 stock_apk=$3 arch=$4 module_dir=$5
-	local stock_dir="${module_dir}/stock"
+	local stock_dir="${module_dir}/stock" base
 
 	case "$include_stock" in
 	disable)
@@ -175,6 +175,10 @@ include_stock_apk() {
 			unzip -j "${stock_apk}.apkm" '*.apk' -x '*x86_64.apk' -x '*x86.apk' -d "$stock_dir" >/dev/null 2>&1 || return 1
 			;;
 		esac
+		if [ ! -f "${stock_dir}/base.apk" ]; then
+			base=$(bundle_base_apk "$stock_dir")
+			[ -n "$base" ] && cp -f "$base" "${stock_dir}/base.apk" || return 1
+		fi
 		;;
 	*)
 		abort "Invalid include-stock value '${include_stock}'"

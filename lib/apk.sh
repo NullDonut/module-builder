@@ -101,8 +101,7 @@ aapt2_pkg_name() {
 
 resolve_pkg_name() {
 	local table=$1
-	local pkg_name src url stock_apk
-	local -a sources=()
+	local pkg_name stock_apk
 
 	if pkg_name=$(config_get_effective "$table" pkg-name ""); then
 		if [ -n "$pkg_name" ]; then
@@ -127,94 +126,26 @@ resolve_pkg_name() {
 		fi
 	fi
 
-	mapfile -t sources < <(source_names_for "$table")
-	for src in "${sources[@]}"; do
-		[ -n "$src" ] || continue
-		url=$(source_url "$table" "$src")
-		[ -n "$url" ] || continue
-		if ! source_resp "$src" "$url"; then
-			wpr "Could not read metadata from '${src}' for '${table}'"
-			continue
-		fi
-		if pkg_name=$(source_pkg_name "$src"); then
-			if [ -n "$pkg_name" ]; then
-				printf '%s' "$pkg_name"
-				return 0
-			fi
-		fi
-	done
-	return 1
-}
-
-# Pick the source that works for version discovery / download. Prefers a
-# source that was already used to resolve metadata.
-pick_source() {
-	local table=$1 preferred=${2-}
-	local src url
-	local -a sources=()
-	if [ -n "$preferred" ]; then
-		url=$(source_url "$table" "$preferred")
-		if [ -n "$url" ]; then
-			printf '%s' "$preferred"
-			return 0
-		fi
+	if pkg_name=$(source_query_resolve_pkg "$table"); then
+		printf '%s' "$pkg_name"
+		return 0
 	fi
-	mapfile -t sources < <(source_names_for "$table")
-	for src in "${sources[@]}"; do
-		[ -n "$src" ] || continue
-		url=$(source_url "$table" "$src")
-		if [ -n "$url" ]; then
-			printf '%s' "$src"
-			return 0
-		fi
-	done
 	return 1
-}
-
-latest_version_from_source() {
-	local table=$1 src=$2 url versions
-	url=$(source_url "$table" "$src")
-	[ -n "$url" ] || return 1
-	source_resp "$src" "$url" || return 1
-	versions=$(source_versions "$src") || return 1
-	[ -n "$versions" ] || return 1
-	get_highest_ver <<<"$versions" || sed -n '1p' <<<"$versions"
 }
 
 download_stock_apk() {
-	local table=$1 pkg_name=$2 version=$3 arch=$4 output=$5 preferred=${6-}
-	local src url version_f
-	local -a order=()
-	version_f=${version// /}
+	local table=$1 version=$2 arch=$3 output=$4 preferred=${5-}
+	version=${version// /}
 
 	if [ -f "$output" ] || [ -f "${output}.apkm" ]; then
 		if [ -f "${output}.apkm" ] && [ ! -f "$output" ]; then
-			merge_splits "${output}.apkm" "$output" || return 1
+			merge_splits "${output}.apkm" "$output" \
+				"$(config_get_effective "$table" pkg-name "")" || return 1
 		fi
 		return 0
 	fi
 
-	if [ -n "$preferred" ]; then order+=("$preferred"); fi
-	while IFS= read -r src; do
-		[ -n "$src" ] && ! isoneof "$src" "${order[@]}" && order+=("$src")
-	done < <(source_names_for "$table")
-
-	for src in "${order[@]}"; do
-		url=$(source_url "$table" "$src")
-		[ -n "$url" ] || continue
-		pr "Downloading '${table}' from '${src}'"
-		if ! source_resp "$src" "$url"; then
-			epr "Could not get '${table}' metadata from '${src}'"
-			continue
-		fi
-		if source_download "$src" "$url" "$version" "$output" "$arch" "$(config_get_effective "$table" dpi "")"; then
-			if [ -f "$output" ] || [ -f "${output}.apkm" ]; then
-				return 0
-			fi
-		fi
-		epr "Could not download '${table}' from '${src}' (version ${version_f}, arch ${arch})"
-	done
-	return 1
+	source_query_download "$table" "$version" "$arch" "$output" "$preferred"
 }
 
 # Build one table/arch variant. Accepts a serialized associative array:
@@ -317,16 +248,19 @@ build_variant() {
 	dl_from=$(config_get_effective "$table" "dl-from" "")
 
 	if [ "$get_latest_ver" = true ]; then
-		local src
-		src=$(pick_source "$table" "$dl_from") || {
+		local pair src
+		if ! pair=$(source_query_latest "$table" "$dl_from"); then
 			epr "No usable download source for '${label}'"
 			return 1
-		}
-		dl_from=$src
-		if ! version=$(latest_version_from_source "$table" "$src"); then
-			epr "Could not determine the latest version for '${label}' from '${src}'"
+		fi
+		src=${pair%%$'\t'*}
+		version=${pair#*$'\t'}
+		if [ -z "$src" ] || [ -z "$version" ]; then
+			epr "Could not determine the latest version for '${label}'"
 			return 1
 		fi
+		dl_from=$src
+		pr "Latest version for '${label}' is '${version}' from '${src}'"
 	fi
 	if [ -z "$version" ]; then
 		epr "Empty version, not building ${label}."
@@ -352,7 +286,7 @@ build_variant() {
 		fi
 		stock_apk=$stock_override
 		pr "Using stock APK '${stock_apk}' for ${label}"
-	elif ! download_stock_apk "$table" "$pkg_name" "$version" "$arch" "$stock_apk" "$dl_from"; then
+	elif ! download_stock_apk "$table" "$version" "$arch" "$stock_apk" "$dl_from"; then
 		epr "Stock apk not found (${stock_apk})"
 		return 1
 	fi
@@ -361,7 +295,9 @@ build_variant() {
 	if [ -f "${stock_apk}.apkm" ]; then
 		rm -rf "${stock_apk}-zip" || :
 		unzip -j "${stock_apk}.apkm" -d "${stock_apk}-zip" >/dev/null || :
-		local base_apk="${stock_apk}-zip/base.apk"
+		local base_apk
+		base_apk=$(bundle_base_apk "${stock_apk}-zip")
+		[ -n "$base_apk" ] || base_apk="${stock_apk}-zip/base.apk"
 		if ! sig_op=$(check_sig "$base_apk" "$pkg_name" 2>&1); then
 			epr "Not building ${label}, apk signature mismatch '${base_apk}': ${sig_op}"
 			return 2

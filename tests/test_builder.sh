@@ -273,6 +273,13 @@ assert_eq "fallback" "$(config_get_effective Other missing-key fallback)"
 testcase "global compression-level is read"
 assert_eq "7" "$(config_get_effective "" compression-level)"
 
+testcase "config snapshot is prepared at load time"
+if [ -n "${CFG_RESOLVED[Derived]+x}" ] && [ -n "${CFG_ANCESTORS[Derived]+x}" ]; then
+	pass
+else
+	fail "expected resolved table and ancestor caches"
+fi
+
 testcase "ancestors include the table and both parents"
 assert_eq "Base Brand Derived" "$(config_ancestors Derived | sort | paste -sd ' ' -)"
 
@@ -372,6 +379,160 @@ assert_contains "Unknown download source" "$unknown_out"
 
 testcase "source URL trailing slash is normalised"
 assert_eq "https://example.test/beta" "$(source_url AlphaApp beta)"
+
+testcase "source query resolves a package through ordered candidates"
+assert_eq "com.example.beta" "$(source_query_resolve_pkg AlphaApp)"
+
+testcase "source query returns the latest version from the first usable source"
+assert_eq "beta"$'\t'"1.1.0" "$(source_query_latest AlphaApp)"
+
+testcase "source query latest falls back when a source has no versions"
+fallback_latest=$(
+	config_load "$SANDBOX/config-sources.json"
+	load_sources
+	source_beta_versions() { return 1; }
+	source_query_latest AlphaApp
+)
+assert_eq "alpha"$'\t'"1.1.0" "$fallback_latest"
+
+testcase "source query falls back when a source cannot download"
+fallback_out=$(
+	config_load "$SANDBOX/config-sources.json"
+	load_sources
+	source_beta_download() { return 1; }
+	source_alpha_download() { printf 'APK' >"$3"; }
+	out="$SANDBOX/temp/fallback.apk"
+	rm -f "$out"
+	if source_query_download AlphaApp "1.0" "arm64-v8a" "$out" >/dev/null 2>&1; then
+		cat "$out"
+	fi
+)
+assert_eq "APK" "$fallback_out"
+
+testcase "goopdl source reads the latest Google Play version"
+cat >"$SANDBOX/config-goopdl.json" <<'EOF'
+{"GoopApp": {"pkg-name": "com.example.goop", "arch": "arm64-v8a"}}
+EOF
+cat >"$SANDBOX/goopdl" <<'EOF'
+#!/usr/bin/env bash
+set -e
+cmd=$1
+shift
+out="" pkg="" splits=0
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--output | -o) out=$2; shift 2 ;;
+	--version | -v) shift 2 ;;
+	--arch | -a) shift 2 ;;
+	--country | -c | --dispenser | -d | --proxy | -p | --profile | --stable | -s) shift 2 ;;
+	--splits) splits=1; shift ;;
+	--no-splits | --no-extras) shift ;;
+	*) pkg=$1; shift ;;
+	esac
+done
+case "$cmd" in
+latest) printf 'Profile: fake\n\033[1;32mLatest:\033[0m 9.9.9 (999)\n' ;;
+download)
+	mkdir -p "$out"
+	printf 'APK' >"$out/${pkg}-999.apk"
+	if [ "$splits" = 1 ]; then
+		printf 'SPLIT' >"$out/${pkg}-999-config.arm64_v8a.apk"
+	fi
+	;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$SANDBOX/goopdl"
+config_load "$SANDBOX/config-goopdl.json"
+goopdl_latest=$( (
+	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
+	GOOPDL_BIN="$SANDBOX/goopdl"
+	SOURCE_CONTEXT_TABLE=GoopApp
+	source_goopdl_resp "com.example.goop"
+	source_goopdl_versions
+) )
+assert_eq "9.9.9" "$goopdl_latest"
+
+testcase "goopdl source downloads into the requested APK path"
+goopdl_out="$SANDBOX/temp/goopdl-output.apk"
+rm -f "$goopdl_out"
+if (
+	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
+	GOOPDL_BIN="$SANDBOX/goopdl"
+	SOURCE_CONTEXT_TABLE=GoopApp
+	merge_splits() { unzip -p "$1" '*-999.apk' >"$2"; }
+	source_goopdl_resp "com.example.goop"
+	source_goopdl_download "com.example.goop" "9.9.9" "$goopdl_out" "arm64-v8a" ""
+); then
+	assert_file_contains "$goopdl_out" "APK"
+else
+	fail "goopdl download failed"
+fi
+
+testcase "goopdl keeps a split bundle for module stock"
+assert_zip_contains "$goopdl_out.apkm" "com.example.goop-999.apk"
+assert_zip_contains "$goopdl_out.apkm" "com.example.goop-999-config.arm64_v8a.apk"
+
+testcase "merge_splits verifies the base APK before merging"
+merge_result=$(
+	cd "$SANDBOX" || exit 1
+	mkdir -p "$TEMP_DIR" merge-bundle
+	printf 'BASE' >merge-bundle/base.apk
+	printf 'CONFIG' >merge-bundle/base-config.arm64_v8a.apk
+	printf 'deadbeef com.example.base\n' >sig.txt
+	: >"$TEMP_DIR/apkeditor.jar"
+	seen=""
+	check_sig() {
+		seen=$2
+		return 0
+	}
+	java_cmd() {
+		local out="" bundle=""
+		while [ "$#" -gt 0 ]; do
+			case "$1" in
+			-i) bundle=$2; shift 2 ;;
+			-o) out=$2; shift 2 ;;
+			*) shift ;;
+			esac
+		done
+		cp "$bundle/base.apk" "$out"
+	}
+	apksigner_cmd() {
+		local out="" input=""
+		while [ "$#" -gt 0 ]; do
+			case "$1" in
+			--out) out=$2; shift 2 ;;
+			*-unsigned) input=$1; shift ;;
+			*) shift ;;
+			esac
+		done
+		cp "$input" "$out"
+	}
+	merge_splits merge-bundle merge-output.apk com.example.base >/dev/null 2>&1
+	printf '%s|%s|%s' "$seen" "$(cat merge-output.apk)" "$(cat merge-output.apk.sig-verified)"
+	rm -f sig.txt
+)
+assert_eq "com.example.base|BASE|com.example.base" "$merge_result"
+
+testcase "implicit sources resolve a locator from the app table"
+mkdir -p "$SANDBOX/implicit-sources" "$SANDBOX/implicit-plugins/sources"
+cat >"$SANDBOX/implicit-plugins/sources/10-delta.sh" <<'EOF'
+SOURCE_NAME=delta
+SOURCE_IMPLICIT=1
+source_delta_locator() { config_get_effective "$1" pkg-name ""; }
+source_delta_resp() { return 0; }
+source_delta_pkg_name() { config_get_effective "$SOURCE_CONTEXT_TABLE" pkg-name ""; }
+source_delta_versions() { printf '9.9.9\n'; }
+source_delta_download() { return 0; }
+EOF
+implicit_pkg=$(
+	config_load "$SANDBOX/config-goopdl.json"
+	SOURCES_DIR="$SANDBOX/implicit-sources"
+	PLUGIN_DIR="$SANDBOX/implicit-plugins"
+	load_sources
+	source_query_resolve_pkg GoopApp
+)
+assert_eq "com.example.goop" "$implicit_pkg"
 
 testcase "direct source parses <package>-<version>-<arch>.apk"
 direct_ok=$( ( . "${PROJECT_ROOT}/sources/10-direct.sh"
@@ -526,6 +687,21 @@ module_zip2=$(printf '%s\n' "$package_out2" | tail -1)
 assert_zip_contains "$module_zip2" "base.apk"
 assert_zip_missing "$module_zip2" "stock/base.apk"
 
+testcase "include-stock=split restores base.apk from a non-standard bundle"
+rm -rf "$SANDBOX/temp/split-src" "$SANDBOX/temp/split-stock.apk.apkm"
+mkdir -p "$SANDBOX/temp/split-src"
+printf 'BASE' >"$SANDBOX/temp/split-src/com.example.test-42.apk"
+printf 'CONFIG' >"$SANDBOX/temp/split-src/com.example.test-42-config.arm64_v8a.apk"
+(
+	cd "$SANDBOX/temp/split-src" || exit 1
+	zip -q ../split-stock.apk.apkm ./*.apk
+)
+package_out3=$(package_module TestApp "Test App" com.example.test 1.0.0 arm64-v8a \
+	temp/split-stock.apk temp/patched.apk Morphe temp/patches-1.2.3.jar \
+	temp/cli.jar "" split '{table}-split-{arch}.zip')
+module_zip3=$(printf '%s\n' "$package_out3" | tail -1)
+assert_zip_contains "$module_zip3" "stock/base.apk"
+
 testcase "module update is disabled when the global flag is unset"
 module_prop2=$(zip_read "$module_zip2" module.prop)
 assert_not_contains "updateJson=" "$module_prop2"
@@ -558,7 +734,7 @@ variant_output=$(
 		resolve_pkg_name() { printf 'com.example.test'; }
 		patches_list() { printf 'Name: Custom branding\n'; }
 		get_patch_last_supported_ver() { printf '1.0.0'; }
-		download_stock_apk() { printf 'PK' >"$5"; }
+		download_stock_apk() { printf 'PK' >"$4"; }
 		check_sig() { return 0; }
 		patch_apk() { printf 'PA' >"$2"; }
 		run_hooks() { :; }

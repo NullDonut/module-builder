@@ -84,7 +84,7 @@ source_uptodown_download() {
 	data_url=$("$HTMLQ_BIN" "#detail-download-button" --attribute data-url <<<"$resp") || return 1
 	if [ "$is_bundle" = true ]; then
 		req "https://dw.uptodown.com/dwn/${data_url}" "${output}.apkm" || return 1
-		merge_splits "${output}.apkm" "${output}"
+		merge_splits "${output}.apkm" "${output}" "$(source_uptodown_pkg_name)"
 	else
 		req "https://dw.uptodown.com/dwn/${data_url}" "$output"
 	fi

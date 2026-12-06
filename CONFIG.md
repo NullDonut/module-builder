@@ -2,8 +2,9 @@
 
 `module-builder` accepts a TOML file (default `config.toml`) or a JSON file.
 Every table other than the root table is an app, unless it is marked as a preset.
-All keys are optional except that each enabled app needs at least one download
-source (`<source>-dlurl`) or a local `stock-apk`.
+All keys are optional except that each enabled app needs a `pkg-name` for
+automatic Google Play downloads (goopdl) or at least one other download source
+(`<source>-dlurl`) or a local `stock-apk`.
 
 > [!WARNING]
 > When a patch name itself contains a single quote, double it inside the string
@@ -13,7 +14,7 @@ source (`<source>-dlurl`) or a local `stock-apk`.
 
 ```toml
 [Some-App]
-apkmirror-dlurl = "https://www.apkmirror.com/apk/vendor/some-app"
+pkg-name = "com.example.someapp"
 ```
 
 ## Global keys
@@ -34,8 +35,13 @@ every app.
 | `patches-version` | `latest` | `latest`, `dev`, or a tag/version. |
 | `cli-version` | `latest` | `latest`, `dev`, or a tag/version. |
 | `rv-brand` | `ReVanced` | Brand name used in APK/module names and patch behavior. |
-| `dpi` | `nodpi anydpi` | DPI variants to search, in order. |
-| `download-sources` | plugin order | Restrict/reorder source names, e.g. `"direct apkmirror"`. |
+| `dpi` | `nodpi anydpi` | DPI variants to search, in order (Uptodown). |
+| `download-sources` | plugin order | Restrict/reorder source names, e.g. `"goopdl direct archive"`. |
+| `goopdl-country` | empty | Optional goopdl country code. |
+| `goopdl-dispenser` | empty | Optional goopdl token dispenser URL. |
+| `goopdl-proxy` | empty | Optional goopdl proxy URL. |
+| `goopdl-profile` | empty | Optional goopdl device profile. |
+| `goopdl-stable` | `3` | goopdl probe stability threshold for `latest`. |
 | `keystore` | `ks.keystore` | APK signing keystore. |
 | `keystore-password` | `123456789` | Keystore password. |
 | `keystore-entry-password` | same as keystore password | Key password. |
@@ -59,8 +65,8 @@ every app.
 | `version` | `auto` | `auto`, `experimental`, `latest`, or an explicit version. |
 | `arch` | `all` | `all`, `both`, `arm64-v8a`, `arm-v7a`, `x86`, `x86_64`. `both` builds arm64 and arm. |
 | `include-stock` | `merged` | `merged`, `split` or `disable`. Stock APK included in the module. |
-| `pkg-name` | auto | Package name. Normally detected from the download source. |
-| `dpi` | global | DPI preference for APKMirror/Uptodown. |
+| `pkg-name` | auto | Package name. Required by goopdl; otherwise detected from the download source. |
+| `dpi` | global | DPI preference for Uptodown. |
 | `excluded-patches` | empty | Quoted, whitespace-separated patch names to exclude. |
 | `included-patches` | empty | Quoted, whitespace-separated non-default patches to include. |
 | `exclusive-patches` | `false` | Start with all patches excluded. |
@@ -143,30 +149,46 @@ The bundled sources are:
 
 | Source | Config key | Notes |
 | --- | --- | --- |
+| `goopdl` | `pkg-name` | Automatic Google Play downloads via [goopdl](https://github.com/Villoh/goopdl). Split APKs are merged into one APK and kept as an `.apkm` bundle. No `<source>-dlurl` needed. |
 | `direct` | `direct-dlurl` | URL must end in `<package>-<version>-<arch>.apk` or `.apkm`. |
 | `archive` | `archive-dlurl` | archive.org item directory. |
-| `apkmirror` | `apkmirror-dlurl` | Uses `dpi` and `arch` to pick a variant. |
 | `uptodown` | `uptodown-dlurl` | Uses `dpi` and `arch` to pick a variant. |
+
+Sources are tried in priority order: `goopdl`, `direct`, `archive`, then
+`uptodown`. A source is skipped when it has no locator (for goopdl, an empty
+`pkg-name`). If `goopdl` cannot reach Google Play, the build falls back to the
+configured URL sources.
 
 A plugin lives in `sources/` or `plugins/sources/` and must set `SOURCE_NAME`
 and implement:
 
 ```bash
-source_<name>_resp <url>        # set whatever globals you need
+source_<name>_resp <locator>    # set whatever globals you need
 source_<name>_pkg_name          # print the package name
 source_<name>_versions          # print one version per line
-source_<name>_download <url> <version> <output> <arch> <dpi>
+source_<name>_download <locator> <version> <output> <arch> <dpi>
 ```
 
-Optional metadata:
+The locator is normally `<name>-dlurl` from the app table. Optional metadata:
 
 ```bash
 SOURCE_PRIORITY=50              # lower runs first
 SOURCE_ALIAS_LIST="alias1 alias2"
+SOURCE_IMPLICIT=1               # available without <name>-dlurl
 ```
 
-If a source downloads a split bundle (`.apkm`/`.xapk`), call `merge_splits
-"${output}.apkm" "$output"` after downloading.
+An implicit source may implement `source_<name>_locator <table>` to derive its
+locator from the app table; goopdl returns `pkg-name` this way. During a query,
+`SOURCE_CONTEXT_TABLE` is set to the app table so plugins can read app keys.
+
+Plugins use `__SOURCE_<NAME>_*` globals for response data. Callers go through
+the `source_query_*` functions, which own candidate ordering, response caching
+and fallback; do not call `source_resp` directly from build code.
+
+If a source downloads a split bundle (`.apkm`/`.xapk`), call
+`merge_splits "${output}.apkm" "$output" "<package-name>"` after downloading.
+The package name lets `merge_splits` verify the bundle's base APK against
+`sig.txt` before the merged APK is re-signed.
 
 ## Hooks
 
@@ -213,5 +235,6 @@ extracts native libraries, and handles system-app debloating.
 ```
 
 If a package is listed, the stock APK signature must match. If the package is
-not listed, verification is skipped. Disable globally with
-`verify-signature = false`.
+not listed, verification is skipped. Split bundles are verified from their base
+APK before merging, because merging re-signs the result with the merge key.
+Disable globally with `verify-signature = false`.

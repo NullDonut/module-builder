@@ -223,11 +223,11 @@ validate_app_selection() {
 }
 
 print_sources_for() {
-	local table=$1 src url
+	local table=$1 src locator
 	while IFS= read -r src; do
 		[ -n "$src" ] || continue
-		url=$(source_url "$table" "$src")
-		printf '    %-10s %s\n' "$src" "${url:-(missing dlurl)}"
+		locator=$(source_locator "$table" "$src")
+		printf '    %-10s %s\n' "$src" "${locator:-(missing locator)}"
 	done < <(source_names_for "$table")
 }
 
@@ -335,7 +335,7 @@ build_job_specs() {
 }
 
 validate_build_sources() {
-	local table=$1 src url stock_apk found=false
+	local table=$1 stock_apk
 	stock_apk=$(config_get_effective "$table" stock-apk "")
 	if [ -n "$stock_apk" ]; then
 		case "$stock_apk" in
@@ -344,16 +344,11 @@ validate_build_sources() {
 		esac
 		[ -f "$stock_apk" ] && return 0
 	fi
-	while IFS= read -r src; do
-		[ -n "$src" ] || continue
-		url=$(source_url "$table" "$src")
-		[ -n "$url" ] && found=true
-	done < <(source_names_for "$table")
-	if [ "$found" = false ]; then
-		epr "No download URL configured for '${table}'"
-		return 1
+	if source_query_has_candidate "$table"; then
+		return 0
 	fi
-	return 0
+	epr "No download source configured for '${table}'"
+	return 1
 }
 
 run_jobs() {

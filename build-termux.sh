@@ -45,8 +45,15 @@ if [ ! -f ~/.module_builder_"$(date '+%Y%m')" ]; then
 	pr "Setting up environment..."
 	yes "" | pkg update -y
 	yes "" | pkg upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
-	pkg install -y git curl jq zip unzip openjdk-21 aapt2
+	pkg install -y git curl jq zip unzip openjdk-21 aapt2 python
+	python3 -m pip install --disable-pip-version-check goopdl==2.0.5
 	: >~/.module_builder_"$(date '+%Y%m')"
+fi
+
+if ! command -v goopdl >/dev/null 2>&1; then
+	pr "Installing goopdl for automatic Google Play downloads"
+	command -v python3 >/dev/null 2>&1 || pkg install -y python
+	python3 -m pip install --disable-pip-version-check goopdl==2.0.5
 fi
 
 mkdir -p "$OUT_DIR"

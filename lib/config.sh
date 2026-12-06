@@ -14,6 +14,20 @@ CFG_FILE=""
 CFG_JSON=""
 CFG_MAIN_JSON=""
 CFG_TABLES=()
+declare -gA CFG_RESOLVED=()
+declare -gA CFG_ANCESTORS=()
+
+# Resolve inheritance and ancestors for every table once. Later reads hit the
+# cached snapshot instead of re-walking the parent graph.
+config_prepare() {
+	local table
+	for table in "${CFG_TABLES[@]}"; do
+		config_resolve_table "$table" >/dev/null || return 1
+	done
+	for table in "${CFG_TABLES[@]}"; do
+		config_ancestors "$table" >/dev/null || return 1
+	done
+}
 
 config_load() {
 	local file=$1 ext
@@ -22,6 +36,8 @@ config_load() {
 		epr "Config file not found: '$file'"
 		return 1
 	fi
+	CFG_RESOLVED=()
+	CFG_ANCESTORS=()
 	ext=${file##*.}
 	case "$ext" in
 	toml)
@@ -55,11 +71,21 @@ config_load() {
 	CFG_JSON=$(jq -c . <<<"$CFG_JSON")
 	CFG_MAIN_JSON=$(jq -c 'to_entries | map(select(.value | type != "object")) | from_entries' <<<"$CFG_JSON")
 	mapfile -t CFG_TABLES < <(jq -r 'to_entries[] | select(.value | type == "object") | .key' <<<"$CFG_JSON")
-	return 0
+	config_prepare
 }
 
 config_table_exists() {
 	jq -e --arg t "$1" '.[$t] | type == "object"' <<<"$CFG_JSON" >/dev/null 2>&1
+}
+
+# Read a scalar key from a resolved JSON object.
+config_scalar() {
+	local obj=$1 key=$2
+	jq -er --arg k "$key" '
+		.[$k]
+		| select(. != null)
+		| if type == "string" or type == "number" or type == "boolean" then tostring else empty end
+	' <<<"$obj"
 }
 
 # Read a scalar from the raw app table (no inheritance) or from main.
@@ -70,11 +96,7 @@ config_get_raw() {
 	else
 		obj=$CFG_MAIN_JSON
 	fi
-	jq -er --arg k "$key" '
-		.[$k]
-		| select(. != null)
-		| if type == "string" or type == "number" or type == "boolean" then tostring else empty end
-	' <<<"$obj"
+	config_scalar "$obj" "$key"
 }
 
 # Resolve inheritance for a table (deep merge: parents first, child wins).
@@ -82,6 +104,11 @@ config_get_raw() {
 config_resolve_table() {
 	local table=$1 stack=${2-}
 	local parents parent merged='{}' own pj
+
+	if [ -n "${CFG_RESOLVED[$table]+x}" ]; then
+		printf '%s' "${CFG_RESOLVED[$table]}"
+		return 0
+	fi
 
 	case " $stack " in
 	*" $table "*) abort "Config inheritance cycle: ${stack} -> ${table}" ;;
@@ -105,6 +132,7 @@ config_resolve_table() {
 
 	own=$(jq -c --arg t "$table" '.[$t] // {}' <<<"$CFG_JSON") || return 1
 	merged=$(jq -c --argjson o "$own" '. * $o' <<<"$merged") || return 1
+	CFG_RESOLVED[$table]=$merged
 	printf '%s' "$merged"
 }
 
@@ -112,15 +140,15 @@ config_resolve_table() {
 config_get() {
 	local table=${1-} key=$2 obj
 	if [ -n "$table" ]; then
-		obj=$(config_resolve_table "$table") || return 1
+		if [ -n "${CFG_RESOLVED[$table]+x}" ]; then
+			obj=${CFG_RESOLVED[$table]}
+		else
+			obj=$(config_resolve_table "$table") || return 1
+		fi
 	else
 		obj=$CFG_MAIN_JSON
 	fi
-	jq -er --arg k "$key" '
-		.[$k]
-		| select(. != null)
-		| if type == "string" or type == "number" or type == "boolean" then tostring else empty end
-	' <<<"$obj"
+	config_scalar "$obj" "$key"
 }
 
 # App value -> main value -> caller supplied default.
@@ -163,17 +191,23 @@ config_is_preset() {
 
 # Print the table and all of its ancestors, one per line.
 config_ancestors() {
-	local table=$1 stack=${2-} parents parent
+	local table=$1 stack=${2-} parents parent out
+	if [ -n "${CFG_ANCESTORS[$table]+x}" ]; then
+		printf '%s\n' "${CFG_ANCESTORS[$table]}"
+		return 0
+	fi
 	case " $stack " in
 	*" $table "*) return 0 ;;
 	esac
-	printf '%s\n' "$table"
+	out=$table
 	parents=$(config_get_raw "$table" inherits 2>/dev/null ||
 		config_get_raw "$table" extends 2>/dev/null || :)
 	while IFS= read -r parent; do
 		[ -n "$parent" ] || continue
-		config_ancestors "$parent" "$stack $table"
+		out+=$'\n'$(config_ancestors "$parent" "$stack $table")
 	done < <(split_list "$parents")
+	CFG_ANCESTORS[$table]=$out
+	printf '%s\n' "$out"
 }
 
 # Emit a JSON config containing main keys plus the named tables.

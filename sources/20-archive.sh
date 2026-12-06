@@ -32,7 +32,7 @@ source_archive_download() {
 	local path
 
 	if [ -f "${output}.apkm" ]; then
-		merge_splits "${output}.apkm" "$output"
+		merge_splits "${output}.apkm" "$output" "$__SOURCE_ARCHIVE_PKG"
 		return 0
 	fi
 
@@ -42,7 +42,7 @@ source_archive_download() {
 
 	if [ "${path##*.}" = "apkm" ]; then
 		req "${url}/${path}" "${output}.apkm" || return 1
-		merge_splits "${output}.apkm" "$output"
+		merge_splits "${output}.apkm" "$output" "$__SOURCE_ARCHIVE_PKG"
 	else
 		req "${url}/${path}" "$output" || return 1
 	fi

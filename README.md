@@ -11,7 +11,12 @@ Author: **shivanshbansal** — [github.com/NullDonut](https://github.com/NullDon
 ## Features
 
 - Builds **APKs**, **modules**, or both (`build-mode = "both"`).
-- Same config keys as revanced-morphe-builder; existing `config.toml` files work.
+- Keeps the revanced-morphe-builder config shape; replace `apkmirror-dlurl`
+  with `pkg-name` for goopdl.
+- Automatic Google Play version discovery and split-APK downloads through
+  [goopdl](https://github.com/Villoh/goopdl); splits are merged for patching and
+  kept as an `.apkm` bundle for modules. `direct`, `archive` and `uptodown`
+  remain as fallbacks.
 - Reusable presets and table inheritance (`inherits = "Base"`).
 - Pluggable download sources in `sources/` and `plugins/sources/`.
 - Hooks before builds, after patching and after module packaging.
@@ -43,12 +48,15 @@ Outputs are written to `build/`.
 
 - `bash` 5.1+ (for optional parallel jobs)
 - `jq`, `curl`, `zip`, `unzip`, a JDK (21+)
+- [goopdl](https://github.com/Villoh/goopdl) (`python3 -m pip install goopdl`)
+  for automatic Google Play downloads
 - The bundled `bin/` tools: `tq` (TOML), `htmlq`, `aapt2`, `apksigner.jar`
 
 On Termux:
 
 ```bash
-pkg install jq curl zip unzip openjdk-21 aapt2
+pkg install jq curl zip unzip openjdk-21 aapt2 python
+python3 -m pip install goopdl
 ```
 
 ## Commands
@@ -78,9 +86,9 @@ bash tests/test_builder.sh
 ```
 
 The suite is offline: it loads JSON and TOML configs, checks inheritance and
-presets, exercises the source registry, packages a module with a fake APK,
-verifies output names and hooks, and mocks the GitHub API for
-`--config-update`.
+presets, exercises the source registry and goopdl adapter with a fake binary,
+packages a module with a fake APK, verifies output names and hooks, and mocks
+the GitHub API for `--config-update`.
 
 ## Configuration
 
@@ -89,15 +97,17 @@ See [CONFIG.md](CONFIG.md) for every key. The short version:
 ```toml
 [YouTube]
 app-name = "YouTube"
+pkg-name = "com.google.android.youtube"
 build-mode = "both"
 arch = "all"
 version = "auto"
-direct-dlurl = "https://host/com.google.android.youtube-21.20.405-all.apk"
 patches-source = "MorpheApp/morphe-patches"
 cli-source = "MorpheApp/morphe-cli"
 ```
 
-Adding an app is just another table. Reuse settings with a preset:
+Adding an app is just another table. `pkg-name` lets goopdl find and download
+the latest version; URL sources are optional fallbacks. Reuse settings with a
+preset:
 
 ```toml
 [Base]
@@ -108,7 +118,7 @@ rv-brand = "Morphe-dev"
 
 [YouTube]
 inherits = "Base"
-direct-dlurl = "https://host/com.google.android.youtube-21.20.405-all.apk"
+pkg-name = "com.google.android.youtube"
 ```
 
 ## Download source plugins
@@ -119,6 +129,7 @@ A source is a shell file that implements four functions:
 SOURCE_NAME=mysource
 SOURCE_PRIORITY=50
 SOURCE_ALIAS_LIST="myalias"   # optional
+SOURCE_IMPLICIT=1             # optional: no mysource-dlurl needed
 
 source_mysource_resp() { ...; }        # fetch metadata
 source_mysource_pkg_name() { ...; }    # print package name
@@ -133,8 +144,9 @@ Drop it in `plugins/sources/` and configure it with `mysource-dlurl`:
 mysource-dlurl = "https://example.com/app"
 ```
 
-Sources are tried in priority order. Set `download-sources` globally or per app
-to restrict/reorder them.
+An implicit source can implement `source_mysource_locator <table>` to derive
+its locator from the app table instead. Sources are tried in priority order.
+Set `download-sources` globally or per app to restrict/reorder them.
 
 ## Hooks
 

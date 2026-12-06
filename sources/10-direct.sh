@@ -79,7 +79,7 @@ source_direct_download() {
 
 	if [ "${__SOURCE_DIRECT_EXT}" = "apkm" ]; then
 		req "$url" "${output}.apkm" || return 1
-		merge_splits "${output}.apkm" "$output"
+		merge_splits "${output}.apkm" "$output" "$__SOURCE_DIRECT_PKG"
 	else
 		req "$url" "$output"
 	fi

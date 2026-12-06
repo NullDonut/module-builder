@@ -476,8 +476,58 @@ get_patch_last_supported_ver() {
 
 apksigner_cmd() { java_cmd -jar "$APKSIGNER_JAR" "$@"; }
 
+# Print the base APK inside a split bundle directory. Config and asset splits
+# are not the base package.
+bundle_base_apk() {
+	local dir=$1
+	[ -d "$dir" ] || return 1
+	find "$dir" -type f -name '*.apk' \
+		! -name '*-config.*' ! -name 'config.*' ! -name '*-asset*' |
+		sort | sed -n '1p'
+}
+
+# Verify a split bundle before merging. The merged APK is re-signed with the
+# merge key, so its certificate can no longer be compared with sig.txt; check
+# the official base APK while it is still intact and mark the result.
+__merge_verify_bundle() {
+	local bundle=$1 pkg=$2 base tmp=""
+	if [ -d "$bundle" ]; then
+		base=$(bundle_base_apk "$bundle")
+	else
+		tmp=$(mktemp -d "${TEMP_DIR:-${TMPDIR:-/tmp}}/sig-check.XXXXXX") || return 1
+		unzip -q -o "$bundle" -d "$tmp" >/dev/null 2>&1 || :
+		base=$(bundle_base_apk "$tmp")
+		if [ -z "$base" ]; then
+			base=$(find "$tmp" -type f -name '*.apk' | sort | sed -n '1p')
+		fi
+	fi
+	if [ -z "$base" ]; then
+		[ -n "$tmp" ] && rm -rf "$tmp"
+		epr "No base APK found in '${bundle}'"
+		return 1
+	fi
+	if ! check_sig "$base" "$pkg"; then
+		[ -n "$tmp" ] && rm -rf "$tmp"
+		return 1
+	fi
+	[ -n "$tmp" ] && rm -rf "$tmp"
+	return 0
+}
+
+# merge_splits <bundle> <output> [package-name]
+#
+# When a package name is supplied, verify the bundle's base APK before merging
+# and leave a sidecar marker so check_sig() does not reject the re-signed merge.
 merge_splits() {
-	local bundle=$1 output=$2
+	local bundle=$1 output=$2 pkg=${3-} verified=false
+	rm -f "${output}.sig-verified"
+	if [ -n "$pkg" ] && [ "${VERIFY_SIGNATURE:-true}" = "true" ] &&
+		declare -F check_sig >/dev/null; then
+		if ! __merge_verify_bundle "$bundle" "$pkg"; then
+			return 1
+		fi
+		verified=true
+	fi
 	pr "Merging splits"
 	if [ ! -f "$TEMP_DIR/apkeditor.jar" ]; then
 		local resp dlurl
@@ -499,6 +549,9 @@ merge_splits() {
 		return 1
 	fi
 	rm -f "${output}.idsig" "${output}-unsigned" 2>/dev/null || :
+	if [ "$verified" = true ] && [ -f sig.txt ] && grep -q -- "$pkg" sig.txt; then
+		printf '%s\n' "$pkg" >"${output}.sig-verified"
+	fi
 	return 0
 }
 
@@ -510,6 +563,11 @@ check_sig() {
 	fi
 	if [ ! -f sig.txt ]; then
 		wpr "sig.txt not found; skipping signature verification for ${pkg_name}"
+		return 0
+	fi
+	if [ -f "${file}.sig-verified" ] &&
+		[ "$(sed -n '1p' "${file}.sig-verified" 2>/dev/null)" = "$pkg_name" ]; then
+		echo "$pkg_name signature: verified in source bundle"
 		return 0
 	fi
 	if grep -q -- "$pkg_name" sig.txt; then
