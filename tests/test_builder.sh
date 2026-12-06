@@ -416,6 +416,7 @@ EOF
 cat >"$SANDBOX/goopdl" <<'EOF'
 #!/usr/bin/env bash
 set -e
+original_args=$*
 cmd=$1
 shift
 out="" pkg="" splits=0
@@ -430,6 +431,9 @@ while [ "$#" -gt 0 ]; do
 	*) pkg=$1; shift ;;
 	esac
 done
+if [ -n "${GOOPDL_ARGS_LOG-}" ]; then
+	printf '%s\n' "$original_args" >>"$GOOPDL_ARGS_LOG"
+fi
 case "$cmd" in
 latest) printf 'Profile: fake\n\033[1;32mLatest:\033[0m 9.9.9 (999)\n' ;;
 download)
@@ -452,6 +456,65 @@ goopdl_latest=$( (
 	source_goopdl_versions
 ) )
 assert_eq "9.9.9" "$goopdl_latest"
+
+testcase "goopdl forwards proxy settings from the environment"
+goopdl_args="$SANDBOX/temp/goopdl-proxy-args.log"
+: >"$goopdl_args"
+config_load "$SANDBOX/config-goopdl.json"
+(
+	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
+	export GOOPDL_ARGS_LOG="$goopdl_args"
+	GOOPDL_BIN="$SANDBOX/goopdl"
+	GOOPDL_PROXY="socks5://127.0.0.1:1080"
+	GOOPDL_COUNTRY="IN"
+	SOURCE_CONTEXT_TABLE=GoopApp
+	source_goopdl_resp "com.example.goop"
+	source_goopdl_versions >/dev/null
+)
+assert_file_contains "$goopdl_args" "--proxy socks5://127.0.0.1:1080"
+assert_file_contains "$goopdl_args" "--country IN"
+
+testcase "goopdl environment settings override config values"
+cat >"$SANDBOX/config-goopdl-proxy.json" <<'EOF'
+{"GoopApp": {"pkg-name": "com.example.goop", "goopdl-proxy": "http://config:3128", "goopdl-country": "US"}}
+EOF
+goopdl_args="$SANDBOX/temp/goopdl-override-args.log"
+: >"$goopdl_args"
+config_load "$SANDBOX/config-goopdl-proxy.json"
+(
+	. "${PROJECT_ROOT}/sources/05-goopdl.sh"
+	export GOOPDL_ARGS_LOG="$goopdl_args"
+	GOOPDL_BIN="$SANDBOX/goopdl"
+	GOOPDL_PROXY="socks5://env:1080"
+	GOOPDL_COUNTRY="IN"
+	SOURCE_CONTEXT_TABLE=GoopApp
+	source_goopdl_resp "com.example.goop"
+	source_goopdl_versions >/dev/null
+)
+assert_file_contains "$goopdl_args" "--proxy socks5://env:1080"
+assert_file_contains "$goopdl_args" "--country IN"
+assert_file_not_contains "$goopdl_args" "http://config:3128"
+assert_file_not_contains "$goopdl_args" "--country US"
+
+testcase "goopdl explains dispenser 403 failures"
+cat >"$SANDBOX/goopdl-403" <<'EOF'
+#!/usr/bin/env bash
+printf 'Dispenser returned HTTP 403\n' >&2
+exit 1
+EOF
+chmod +x "$SANDBOX/goopdl-403"
+config_load "$SANDBOX/config-goopdl.json"
+goopdl_error=$(
+	(
+		. "${PROJECT_ROOT}/sources/05-goopdl.sh"
+		GOOPDL_BIN="$SANDBOX/goopdl-403"
+		SOURCE_CONTEXT_TABLE=GoopApp
+		source_goopdl_resp "com.example.goop"
+		source_goopdl_versions
+	) 2>&1 >/dev/null
+)
+assert_contains "GOOPDL_PROXY" "$goopdl_error"
+assert_contains "GOOPDL_AAS_TOKEN" "$goopdl_error"
 
 testcase "goopdl source downloads into the requested APK path"
 goopdl_out="$SANDBOX/temp/goopdl-output.apk"

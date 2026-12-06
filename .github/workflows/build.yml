@@ -110,6 +110,12 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           NEXT_VER_CODE: ${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}
+          # GitHub-hosted runners often get HTTP 403 from Aurora's anonymous
+          # dispenser. Configure either a residential proxy or a throwaway
+          # Google account (see CONFIG.md) so goopdl can authenticate.
+          GOOPDL_PROXY: ${{ secrets.GOOPDL_PROXY }}
+          GOOPDL_ACCOUNT_EMAIL: ${{ secrets.GOOPDL_ACCOUNT_EMAIL }}
+          GOOPDL_AAS_TOKEN: ${{ secrets.GOOPDL_AAS_TOKEN }}
 
       - name: Write build summary
         if: always()

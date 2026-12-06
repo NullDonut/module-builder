@@ -59,6 +59,16 @@ pkg install jq curl zip unzip openjdk-21 aapt2 python
 python3 -m pip install goopdl
 ```
 
+### Google Play from CI
+
+Aurora's public token dispenser returns HTTP 403 to many datacenter IPs,
+including GitHub-hosted runners. Use either a throwaway Google account
+(`GOOPDL_ACCOUNT_EMAIL` + `GOOPDL_AAS_TOKEN`) or a residential proxy
+(`GOOPDL_PROXY`); the bundled workflow reads both from repository secrets.
+If neither is set, goopdl cannot authenticate and the build falls through to
+the `archive`/`direct` sources. See
+[CONFIG.md](CONFIG.md#goopdl-from-ci-or-a-datacenter-ip).
+
 ## Commands
 
 ```bash

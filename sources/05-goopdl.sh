@@ -8,7 +8,12 @@
 #   pkg-name = "com.google.android.youtube"
 #
 # Optional keys: goopdl-country, goopdl-dispenser, goopdl-proxy,
-# goopdl-profile and goopdl-stable.
+# goopdl-profile and goopdl-stable. The matching GOOPDL_* environment
+# variables override them, which keeps CI secrets out of config.toml.
+#
+# GitHub-hosted runners often get HTTP 403 from Aurora's anonymous dispenser.
+# Set GOOPDL_PROXY to a residential proxy, or GOOPDL_ACCOUNT_EMAIL and
+# GOOPDL_AAS_TOKEN for Google account mode.
 #
 # Copyright (C) 2026 Shivansh Bansal
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -19,6 +24,7 @@ SOURCE_IMPLICIT=1
 
 __SOURCE_GOOPDL_LOCATOR=""
 __GOOPDL_EXTRA=()
+__GOOPDL_WARNED=0
 
 __goopdl_bin() {
 	if [ -n "${GOOPDL_BIN-}" ] && [ -x "$GOOPDL_BIN" ]; then
@@ -26,6 +32,25 @@ __goopdl_bin() {
 		return 0
 	fi
 	command -v goopdl 2>/dev/null
+}
+
+# Deployments should keep proxy credentials out of config.toml. Environment
+# values win over the matching goopdl-* app key.
+__goopdl_setting() {
+	local table=$1 key=$2 env_name=$3 default=${4-} val
+	val=${!env_name-}
+	if [ -n "$val" ]; then
+		printf '%s' "$val"
+		return 0
+	fi
+	config_get_effective "$table" "$key" "$default"
+}
+
+__goopdl_auth_hint() {
+	[ "${__GOOPDL_WARNED:-0}" = "1" ] && return 0
+	__GOOPDL_WARNED=1
+	wpr "goopdl could not reach Google Play; datacenter IPs such as GitHub Actions often get HTTP 403 from the token dispenser"
+	wpr "Set GOOPDL_PROXY to a residential proxy, or GOOPDL_ACCOUNT_EMAIL and GOOPDL_AAS_TOKEN for Google account mode"
 }
 
 source_goopdl_locator() {
@@ -73,14 +98,15 @@ __goopdl_download_arch() {
 }
 
 __goopdl_flags() {
-	local table=$1 stable=${2-0} key val
+	local table=$1 stable=${2-0} key val env_name
 	__GOOPDL_EXTRA=()
 	for key in country dispenser proxy profile; do
-		val=$(config_get_effective "$table" "goopdl-${key}" "")
+		env_name="GOOPDL_${key^^}"
+		val=$(__goopdl_setting "$table" "goopdl-${key}" "$env_name" "")
 		[ -n "$val" ] && __GOOPDL_EXTRA+=("--${key}" "$val")
 	done
 	if [ "$stable" = 1 ]; then
-		val=$(config_get_effective "$table" goopdl-stable "3")
+		val=$(__goopdl_setting "$table" goopdl-stable GOOPDL_STABLE "3")
 		__GOOPDL_EXTRA+=("--stable" "$val")
 	fi
 }
@@ -90,9 +116,14 @@ source_goopdl_versions() {
 	[ -n "$bin" ] || return 1
 	[ -n "$__SOURCE_GOOPDL_LOCATOR" ] || return 1
 	__goopdl_flags "$table" 1
-	out=$(NO_COLOR=1 TERM=dumb "$bin" latest "$__SOURCE_GOOPDL_LOCATOR" \
+	if ! out=$(NO_COLOR=1 TERM=dumb "$bin" latest "$__SOURCE_GOOPDL_LOCATOR" \
 		--arch "$(__goopdl_arch "$(config_get_effective "$table" arch all)")" \
-		"${__GOOPDL_EXTRA[@]}" 2>/dev/null) || return 1
+		"${__GOOPDL_EXTRA[@]}" 2>&1); then
+		case "$out" in
+		*403* | *[Dd]ispenser* | *Authentication*) __goopdl_auth_hint ;;
+		esac
+		return 1
+	fi
 	out=$(sed $'s/\033\\[[0-9;]*m//g' <<<"$out")
 	version=$(sed -n 's/.*Latest:[[:space:]]*\([^[:space:]]*\).*/\1/p' <<<"$out" | tail -1)
 	[ -n "$version" ] || return 1

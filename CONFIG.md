@@ -55,6 +55,10 @@ every app.
 | `module-name-format` | `{app}-{brand}-module-v{version}-{arch}.zip` | Module output template. |
 | `update-json-base-url` | GitHub raw `update` branch | Base URL for `updateJson`. |
 
+`GOOPDL_COUNTRY`, `GOOPDL_DISPENSER`, `GOOPDL_PROXY`, `GOOPDL_PROFILE` and
+`GOOPDL_STABLE` override the matching `goopdl-*` key. Use them to keep proxy
+credentials out of `config.toml`.
+
 ## App keys
 
 | Key | Default | Description |
@@ -158,6 +162,33 @@ Sources are tried in priority order: `goopdl`, `direct`, `archive`, then
 `uptodown`. A source is skipped when it has no locator (for goopdl, an empty
 `pkg-name`). If `goopdl` cannot reach Google Play, the build falls back to the
 configured URL sources.
+
+### goopdl from CI or a datacenter IP
+
+goopdl's anonymous mode gets a token from Aurora Store's public dispenser.
+That dispenser returns HTTP 403 to many cloud/datacenter IP ranges, including
+GitHub-hosted runners; goopdl cannot change this. Pick one of these:
+
+1. **Google account mode (no proxy, recommended).** Create a throwaway Google
+   account, then get its AAS token on a residential machine with
+   `goopdl auth login --print` (or the [goopdl-auth](https://github.com/Villoh/goopdl-auth)
+   Android app). Add repository secrets `GOOPDL_ACCOUNT_EMAIL` and
+   `GOOPDL_AAS_TOKEN`. goopdl then signs in to Google directly and skips the
+   dispenser. The token is long-lived; changing the account password revokes
+   it. Never use your main account.
+2. **Residential proxy.** Add a repository secret `GOOPDL_PROXY`, for example
+   `http://user:pass@host:port` or `socks5://host:port`. The bundled workflow
+   passes it to every goopdl call. goopdl uses it for the dispenser, sign-in
+   and Play API requests; the final APK download still comes from the runner's
+   own IP, so it does not consume proxy bandwidth. A `{region}` placeholder is
+   rotated by goopdl.
+3. **URL fallback.** Keep `archive-dlurl` or `direct-dlurl` configured. A
+   blocked goopdl falls through and the build continues from the fallback.
+
+The workflow in this repository reads `GOOPDL_PROXY`,
+`GOOPDL_ACCOUNT_EMAIL` and `GOOPDL_AAS_TOKEN` from repository secrets. Set the
+two account secrets together; a partial pair is rejected by goopdl. For local
+use, export the same variables before `./build.sh`.
 
 A plugin lives in `sources/` or `plugins/sources/` and must set `SOURCE_NAME`
 and implement:
