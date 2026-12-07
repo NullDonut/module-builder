@@ -1,6 +1,6 @@
 {
-  "version": "9.35.54 (patches 2.6.0-dev.2)",
-  "versionCode": 58,
-  "zipUrl": "https://github.com/NullDonut/module-builder/releases/download/58/yt-music-morphe-dev-module-v9.35.54-arm64-v8a.zip",
-  "changelog": "https://raw.githubusercontent.com/NullDonut/module-builder/update/changelogs/58.md"
+  "version": "9.35.54 (patches 2.6.0-dev.4)",
+  "versionCode": 59,
+  "zipUrl": "https://github.com/NullDonut/module-builder/releases/download/59/yt-music-morphe-dev-module-v9.35.54-arm64-v8a.zip",
+  "changelog": "https://raw.githubusercontent.com/NullDonut/module-builder/update/changelogs/59.md"
 }
