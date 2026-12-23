@@ -1,6 +1,6 @@
 {
-  "version": "21.35.448 (patches 2.8.0-dev.2)",
-  "versionCode": 78,
-  "zipUrl": "https://github.com/NullDonut/module-builder/releases/download/78/youtube-morphe-dev-module-v21.35.448-all.zip",
-  "changelog": "https://raw.githubusercontent.com/NullDonut/module-builder/update/changelogs/78.md"
+  "version": "21.35.448 (patches 2.8.0-dev.3)",
+  "versionCode": 79,
+  "zipUrl": "https://github.com/NullDonut/module-builder/releases/download/79/youtube-morphe-dev-module-v21.35.448-all.zip",
+  "changelog": "https://raw.githubusercontent.com/NullDonut/module-builder/update/changelogs/79.md"
 }
