@@ -438,7 +438,9 @@ patches_list() {
 	return 1
 }
 
-get_patch_last_supported_ver() {
+# Print all compatible versions (highest first, deduplicated). Prints nothing
+# and returns 0 when patches accept any version ("Any").
+get_patch_supported_vers() {
 	local list_patches=$1 pkg_name=$2 inc_sel=$3 is_experimental=$4
 	local cli_jar=$5 patches_jar=$6
 	local op ver vers="" NL=$'\n' line
@@ -453,21 +455,28 @@ get_patch_last_supported_ver() {
 			ver=$(sed -n "/^Name: $line\$/,/^\$/p" <<<"$op" | sed -n "/^Compatible versions:\$/,/^\$/p" | tail -n +2)
 			vers=${vers}${ver}${NL}
 		done <<<"$(list_args "$inc_sel")"
-		vers=$(awk '{$1=$1}1' <<<"$vers")
+		vers=$(awk 'NF {$1=$1; print}' <<<"$vers")
 		if [ -n "$vers" ]; then
-			get_highest_ver <<<"$vers"
+			sort -s -t- -k1,1Vr <<<"$vers" | awk '!seen[$0]++'
 			return
 		fi
 	fi
 
 	op=$(patches_list_versions "$cli_jar" "$patches_jar" "$pkg_name" "$is_experimental") || return 1
-	op=$(sed -n '/Most common compatible versions:/,$p' <<<"$op" | awk 'NR > 1 {print $1}')
+	op=$(sed -n '/Most common compatible versions:/,$p' <<<"$op" | awk 'NR > 1 && $1 != "" {print $1}')
 	if [ -z "$op" ]; then
 		abort "No patches found for '$pkg_name' in patches '$patches_jar'"
 	elif [ "$op" = "Any" ]; then
 		return 0
 	fi
-	get_highest_ver <<<"$op" || return 1
+	sort -s -t- -k1,1Vr <<<"$op" | awk '!seen[$0]++'
+}
+
+get_patch_last_supported_ver() {
+	local vers
+	vers=$(get_patch_supported_vers "$@") || return 1
+	[ -n "$vers" ] || return 0
+	sed -n '1p' <<<"$vers"
 }
 
 # ---------------------------------------------------------------------------

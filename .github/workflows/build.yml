@@ -228,9 +228,14 @@ jobs:
           if [ -n "$APKS" ]; then APKS="APKs:${NL}${APKS#"$NL"}"; fi
 
           BODY="$(cat ../build.md)"
+          UPLOAD_NOTES=$(grep '^Upload needed:' ../build.md || true)
+          UPLOAD_BLOCK=""
+          if [ -n "$UPLOAD_NOTES" ]; then
+            UPLOAD_BLOCK="${NL}*⚠️ Action needed (upload to YTYTM-APK):*${NL}${UPLOAD_NOTES}${NL}"
+          fi
           RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}"
           MSG="*New Build Released! 🎉*
-
+${UPLOAD_BLOCK}
           ${BODY}
 
           *▼ Download Links:*

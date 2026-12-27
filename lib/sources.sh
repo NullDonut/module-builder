@@ -243,6 +243,41 @@ source_query_latest() {
 	return 1
 }
 
+# Given newline-separated candidate versions (highest first), print the first
+# <source>\t<version> pair that exists in any configured source.
+source_query_pick_version() {
+	local table=$1 preferred=${2-} candidates=$3
+	local src versions ver vline v_norm
+	local -a srcs=()
+	local -A avail=()
+
+	while IFS= read -r src; do
+		[ -n "$src" ] || continue
+		versions=$(source_query_versions "$table" "$src" 2>/dev/null) || continue
+		[ -n "$versions" ] || continue
+		srcs+=("$src")
+		while IFS= read -r vline; do
+			vline=${vline// /}
+			vline=${vline#v}
+			[ -n "$vline" ] || continue
+			[ -n "${avail[$vline]+x}" ] || avail[$vline]=$src
+		done <<<"$versions"
+	done < <(source_plan "$table" "$preferred")
+
+	[ "${#srcs[@]}" -gt 0 ] || return 1
+
+	while IFS= read -r ver; do
+		v_norm=${ver// /}
+		v_norm=${v_norm#v}
+		[ -n "$v_norm" ] || continue
+		if [ -n "${avail[$v_norm]+x}" ]; then
+			printf '%s\t%s\n' "${avail[$v_norm]}" "$ver"
+			return 0
+		fi
+	done <<<"$candidates"
+	return 1
+}
+
 source_query_resolve_pkg() {
 	local table=$1 src pkg
 	while IFS= read -r src; do

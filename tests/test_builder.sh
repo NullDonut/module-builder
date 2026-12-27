@@ -409,6 +409,29 @@ fallback_out=$(
 )
 assert_eq "APK" "$fallback_out"
 
+testcase "source query picks highest supported version present in sources"
+picked_ver=$(
+	config_load "$SANDBOX/config-sources.json"
+	load_sources
+	source_beta_versions() { printf '2.0.0\n1.0.0\n'; }
+	source_alpha_versions() { printf '1.5.0\n1.0.0\n'; }
+	source_query_pick_version AlphaApp "" $'2.5.0\n1.5.0\n1.0.0'
+)
+assert_eq "alpha"$'\t'"1.5.0" "$picked_ver"
+
+testcase "source query pick returns nonzero when no supported version exists"
+if (
+	config_load "$SANDBOX/config-sources.json"
+	load_sources
+	source_beta_versions() { printf '9.9.9\n'; }
+	source_alpha_versions() { printf '8.8.8\n'; }
+	source_query_pick_version AlphaApp "" $'2.0.0\n1.0.0'
+) >/dev/null 2>&1; then
+	fail "expected source_query_pick_version to fail when no version matches"
+else
+	pass
+fi
+
 testcase "merge_splits verifies the base APK before merging"
 merge_result=$(
 	cd "$SANDBOX" || exit 1
@@ -672,7 +695,7 @@ variant_output=$(
 		get_prebuilts() { printf '%s\n%s\n' "$TEMP_DIR/patches-1.2.3.jar" "$TEMP_DIR/cli.jar"; }
 		resolve_pkg_name() { printf 'com.example.test'; }
 		patches_list() { printf 'Name: Custom branding\n'; }
-		get_patch_last_supported_ver() { printf '1.0.0'; }
+		get_patch_supported_vers() { printf '1.0.0\n'; }
 		download_stock_apk() { printf 'PK' >"$4"; }
 		check_sig() { return 0; }
 		patch_apk() { printf 'PA' >"$2"; }

@@ -231,11 +231,16 @@ build_variant() {
 	if [ -n "$included_patches" ]; then p_patcher_args+=" $(join_args "$included_patches" -e)"; fi
 	if [ "$exclusive_patches" = true ]; then p_patcher_args+=" --exclusive"; fi
 
+	local supported_vers="" target_version="" stock_override=""
+	stock_override=$(config_get_effective "$table" stock-apk "")
+
 	if isoneof "$version_mode" "auto" "experimental"; then
-		if ! version=$(get_patch_last_supported_ver "$list_patches" "$pkg_name" "$included_patches" "$is_experimental" "$cli_jar" "$patches_jar"); then
+		if ! supported_vers=$(get_patch_supported_vers "$list_patches" "$pkg_name" "$included_patches" "$is_experimental" "$cli_jar" "$patches_jar"); then
 			epr "Could not determine a supported version for '${label}'"
 			return 1
 		fi
+		version=$(sed -n '1p' <<<"$supported_vers")
+		target_version=$version
 		if [ -z "$version" ]; then get_latest_ver=true; fi
 	elif [ "$version_mode" = "latest" ]; then
 		get_latest_ver=true
@@ -261,6 +266,18 @@ build_variant() {
 		fi
 		dl_from=$src
 		pr "Latest version for '${label}' is '${version}' from '${src}'"
+	elif [ -z "$stock_override" ] && [ -n "$supported_vers" ]; then
+		local pair picked_src picked_ver
+		if pair=$(source_query_pick_version "$table" "$dl_from" "$supported_vers"); then
+			picked_src=${pair%%$'\t'*}
+			picked_ver=${pair#*$'\t'}
+			if [ -n "$picked_ver" ] && [ "$picked_ver" != "$target_version" ]; then
+				wpr "Target version '${target_version}' not available for '${label}'; falling back to '${picked_ver}' from '${picked_src}'"
+				log "Upload needed: ${label} ${target_version} (${pkg_name}-${target_version// /}-${arch// /}.apk) - built with fallback ${picked_ver}"
+				version=$picked_ver
+				dl_from=$picked_src
+			fi
+		fi
 	fi
 	if [ -z "$version" ]; then
 		epr "Empty version, not building ${label}."
@@ -273,8 +290,6 @@ build_variant() {
 	stock_apk="${TEMP_DIR}/${pkg_name}-${version_f}-${arch_f}.apk"
 
 	pr "Choosing version '${version}' for ${label}"
-	local stock_override
-	stock_override=$(config_get_effective "$table" stock-apk "")
 	if [ -n "$stock_override" ]; then
 		case "$stock_override" in
 		/*) : ;;
