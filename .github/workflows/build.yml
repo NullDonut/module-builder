@@ -235,7 +235,7 @@ jobs:
           fi
           RELEASE_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${{ steps.next_ver_code.outputs.NEXT_VER_CODE }}"
           MSG="*New Build Released! 🎉*
-${UPLOAD_BLOCK}
+          ${UPLOAD_BLOCK}
           ${BODY}
 
           *▼ Download Links:*
