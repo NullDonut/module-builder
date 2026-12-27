@@ -409,206 +409,6 @@ fallback_out=$(
 )
 assert_eq "APK" "$fallback_out"
 
-testcase "gplaydl source reads the latest Google Play version"
-cat >"$SANDBOX/config-gplaydl.json" <<'EOF'
-{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key"}}
-EOF
-cat >"$SANDBOX/gplaydl" <<'EOF'
-#!/usr/bin/env bash
-set -e
-original_args=$*
-if [ -n "${GPLAYDL_ARGS_LOG-}" ]; then
-	printf '%s\n' "${original_args}" >>"$GPLAYDL_ARGS_LOG"
-fi
-if [ -n "${GPLAYDL_KEY_LOG-}" ]; then
-	printf '%s\n' "${GPLAYDL_API_KEY-}" >>"$GPLAYDL_KEY_LOG"
-fi
-cmd=$1
-shift
-case "$cmd" in
-info)
-	printf '┏━━━━━┓\n┃ App ┃\n┡━━━━━┩\n│ Package │ %s │\n│ Version │ 9.9.9 (999) │\n└─────┘\n' "$1"
-	;;
-download)
-	out="." pkg="" version=""
-	while [ "$#" -gt 0 ]; do
-		case "$1" in
-		--output | -o) out=$2; shift 2 ;;
-		--version | -v) version=$2; shift 2 ;;
-		--arch | -a | --dispenser | -d | --email | -e) shift 2 ;;
-		--no-extras) shift ;;
-		*) pkg=$1; shift ;;
-		esac
-	done
-	mkdir -p "$out"
-	printf 'APK' >"$out/${pkg}-${version}.apk"
-	printf 'SPLIT' >"$out/${pkg}-${version}-config.arm64_v8a.apk"
-	;;
-*) exit 1 ;;
-esac
-EOF
-chmod +x "$SANDBOX/gplaydl"
-config_load "$SANDBOX/config-gplaydl.json"
-gplaydl_latest=$( (
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_versions
-) )
-assert_eq "9.9.9" "$gplaydl_latest"
-
-testcase "gplaydl forwards the linked API key to the CLI"
-gplaydl_key="$SANDBOX/temp/gplaydl-key.log"
-: >"$gplaydl_key"
-config_load "$SANDBOX/config-gplaydl.json"
-(
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	export GPLAYDL_KEY_LOG="$gplaydl_key"
-	unset GPLAYDL_API_KEY
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_versions >/dev/null
-)
-assert_file_contains "$gplaydl_key" "cfg-key"
-
-testcase "gplaydl forwards dispenser settings from the environment"
-gplaydl_args="$SANDBOX/temp/gplaydl-dispenser-args.log"
-: >"$gplaydl_args"
-config_load "$SANDBOX/config-gplaydl.json"
-(
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	export GPLAYDL_ARGS_LOG="$gplaydl_args"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	GPLAYDL_DISPENSER="https://dispenser.test"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_versions >/dev/null
-)
-assert_file_contains "$gplaydl_args" "--dispenser https://dispenser.test"
-
-testcase "gplaydl environment settings override config values"
-cat >"$SANDBOX/config-gplaydl-override.json" <<'EOF'
-{"GplayApp": {"pkg-name": "com.example.gplay", "gplaydl-dispenser": "https://config.test", "gplaydl-email": "config@example.com"}}
-EOF
-gplaydl_args="$SANDBOX/temp/gplaydl-override-args.log"
-: >"$gplaydl_args"
-config_load "$SANDBOX/config-gplaydl-override.json"
-(
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	export GPLAYDL_ARGS_LOG="$gplaydl_args"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	GPLAYDL_DISPENSER="https://env.test"
-	GPLAYDL_EMAIL="env@example.com"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	merge_splits() { :; }
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_versions >/dev/null
-	source_gplaydl_download "com.example.gplay" "9.9.9" "$SANDBOX/temp/override.apk" "arm64-v8a" ""
-)
-assert_file_contains "$gplaydl_args" "--dispenser https://env.test"
-assert_file_contains "$gplaydl_args" "--email env@example.com"
-assert_file_not_contains "$gplaydl_args" "https://config.test"
-assert_file_not_contains "$gplaydl_args" "config@example.com"
-
-testcase "gplaydl is skipped without a linked key"
-cat >"$SANDBOX/config-gplaydl-nokey.json" <<'EOF'
-{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a"}}
-EOF
-mkdir -p "$SANDBOX/empty-home"
-gplaydl_ready=$(
-	config_load "$SANDBOX/config-gplaydl-nokey.json"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	unset GPLAYDL_API_KEY
-	export HOME="$SANDBOX/empty-home"
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	source_gplaydl_locator GplayApp >/dev/null 2>&1 && printf yes || printf no
-)
-assert_eq "no" "$gplaydl_ready"
-
-testcase "old goopdl source names map to gplaydl"
-goopdl_alias=$(
-	SOURCES_DIR="$PROJECT_ROOT/sources"
-	PLUGIN_DIR="$SANDBOX/empty-plugins"
-	load_sources
-	source_canonical goopdl
-)
-assert_eq "gplaydl" "$goopdl_alias"
-
-testcase "gplaydl source downloads into the requested APK path"
-gplaydl_out="$SANDBOX/temp/gplaydl-output.apk"
-rm -f "$gplaydl_out"
-if (
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	GPLAYDL_API_KEY="cfg-key"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	merge_splits() { unzip -p "$1" '*-999.apk' >"$2"; }
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_download "com.example.gplay" "9.9.9" "$gplaydl_out" "arm64-v8a" ""
-); then
-	assert_file_contains "$gplaydl_out" "APK"
-else
-	fail "gplaydl download failed"
-fi
-
-testcase "gplaydl keeps a split bundle for module stock"
-assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999.apk"
-assert_zip_contains "$gplaydl_out.apkm" "com.example.gplay-999-config.arm64_v8a.apk"
-
-testcase "gplaydl uses a pinned Play version code"
-cat >"$SANDBOX/config-gplaydl-pinned.json" <<'EOF'
-{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key", "version-code": 123456}}
-EOF
-gplaydl_args="$SANDBOX/temp/gplaydl-pinned-args.log"
-: >"$gplaydl_args"
-config_load "$SANDBOX/config-gplaydl-pinned.json"
-pinned_ok=$(
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	export GPLAYDL_ARGS_LOG="$gplaydl_args"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	merge_splits() { :; }
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_download "com.example.gplay" "1.2.3" "$SANDBOX/temp/pinned.apk" "arm64-v8a" "" && printf yes
-)
-assert_eq "yes" "$pinned_ok"
-assert_file_contains "$gplaydl_args" "--version 123456"
-
-testcase "gplaydl applies a version:code pin only to that version"
-cat >"$SANDBOX/config-gplaydl-pair.json" <<'EOF'
-{"GplayApp": {"pkg-name": "com.example.gplay", "arch": "arm64-v8a", "gplaydl-api-key": "cfg-key", "version-code": "9.9.9:555"}}
-EOF
-gplaydl_args="$SANDBOX/temp/gplaydl-pair-args.log"
-: >"$gplaydl_args"
-config_load "$SANDBOX/config-gplaydl-pair.json"
-pair_ok=$(
-	. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-	export GPLAYDL_ARGS_LOG="$gplaydl_args"
-	GPLAYDL_BIN="$SANDBOX/gplaydl"
-	SOURCE_CONTEXT_TABLE=GplayApp
-	merge_splits() { :; }
-	source_gplaydl_resp "com.example.gplay"
-	source_gplaydl_download "com.example.gplay" "9.9.9" "$SANDBOX/temp/pair.apk" "arm64-v8a" "" && printf yes
-)
-assert_eq "yes" "$pair_ok"
-assert_file_contains "$gplaydl_args" "--version 555"
-
-testcase "gplaydl suggests version-code when Play serves another release"
-config_load "$SANDBOX/config-gplaydl-nokey.json"
-gplaydl_hint=$(
-	(
-		. "${PROJECT_ROOT}/sources/04-gplaydl.sh"
-		GPLAYDL_BIN="$SANDBOX/gplaydl"
-		GPLAYDL_API_KEY="cfg-key"
-		SOURCE_CONTEXT_TABLE=GplayApp
-		source_gplaydl_resp "com.example.gplay"
-		source_gplaydl_download "com.example.gplay" "1.2.3" "$SANDBOX/temp/hint.apk" "arm64-v8a" ""
-	) 2>&1 >/dev/null
-)
-assert_contains "version-code" "$gplaydl_hint"
-
 testcase "merge_splits verifies the base APK before merging"
 merge_result=$(
 	cd "$SANDBOX" || exit 1
@@ -651,6 +451,9 @@ merge_result=$(
 assert_eq "com.example.base|BASE|com.example.base" "$merge_result"
 
 testcase "implicit sources resolve a locator from the app table"
+cat >"$SANDBOX/config-implicit.json" <<'EOF'
+{"ImplicitApp": {"pkg-name": "com.example.implicit", "arch": "arm64-v8a"}}
+EOF
 mkdir -p "$SANDBOX/implicit-sources" "$SANDBOX/implicit-plugins/sources"
 cat >"$SANDBOX/implicit-plugins/sources/10-delta.sh" <<'EOF'
 SOURCE_NAME=delta
@@ -662,13 +465,13 @@ source_delta_versions() { printf '9.9.9\n'; }
 source_delta_download() { return 0; }
 EOF
 implicit_pkg=$(
-	config_load "$SANDBOX/config-gplaydl.json"
+	config_load "$SANDBOX/config-implicit.json"
 	SOURCES_DIR="$SANDBOX/implicit-sources"
 	PLUGIN_DIR="$SANDBOX/implicit-plugins"
 	load_sources
-	source_query_resolve_pkg GplayApp
+	source_query_resolve_pkg ImplicitApp
 )
-assert_eq "com.example.gplay" "$implicit_pkg"
+assert_eq "com.example.implicit" "$implicit_pkg"
 
 testcase "direct source parses <package>-<version>-<arch>.apk"
 direct_ok=$( ( . "${PROJECT_ROOT}/sources/10-direct.sh"

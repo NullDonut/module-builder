@@ -1,8 +1,7 @@
 # module-builder example config
 #
 # Copy this file to config.toml and edit it. All keys are optional except that
-# each enabled app needs a package name (`pkg-name`) for gplaydl or at least one
-# other download source (or a local stock-apk).
+# each enabled app needs at least one download source (or a local stock-apk).
 #
 # Values are TOML: strings use "double quotes" or 'single quotes'; multiline
 # strings use """...""". Whitespace-separated lists are used for patch names,
@@ -28,26 +27,8 @@ rv-brand = "ReVanced"
 dpi = "nodpi anydpi"               # uptodown dpi preference
 
 # Optional: restrict/reorder the download source registry. The default order is
-# gplaydl (automatic Google Play) then direct, archive and uptodown. gplaydl only
-# needs pkg-name; it needs no <source>-dlurl. It is skipped when the CLI is not
-# installed or no account key is linked.
-# download-sources = "gplaydl direct archive"
-
-# Optional gplaydl tuning. See https://github.com/rehmatworks/gplaydl.
-# Link an account once with `gplaydl link`; the key lands in
-# ~/.config/gplaydl/config.json. GPLAYDL_API_KEY overrides it (use a CI secret).
-# GPLAYDL_DISPENSER and GPLAYDL_EMAIL override the matching keys below.
-#   GPLAYDL_API_KEY="..."
-#   GPLAYDL_DISPENSER="https://dispenser.example.com"
-#   GPLAYDL_EMAIL="builder@example.com"
-# gplaydl-dispenser = "https://dispenser.example.com"
-# gplaydl-email = "builder@example.com"
-#
-# If patches target an older release than Play currently serves, pin its Play
-# version code in that app's table. The "<version>:<code>" form only applies
-# while that version is requested, so it is safe with version = "auto":
-#   version-code = "21.35.448:1561295329"
-# Without version-code, gplaydl falls through to the URL sources.
+# direct, archive and uptodown.
+# download-sources = "direct archive"
 
 # Signing (the repository ships throwaway keys for reproducible builds).
 keystore = "ks.keystore"
@@ -112,7 +93,7 @@ archive-dlurl = "https://archive.org/download/jhc-apks/apks/com.google.android.y
 # update-check-patch-url = "https://github.com/owner/repo/releases/latest/download/patch.mpp"
 # stock-apk = "downloads/youtube-stock.apk"
 # dpi = "nodpi anydpi 360-480dpi"
-# download-sources = "gplaydl direct archive"
+# download-sources = "direct archive"
 
 [YT-Music]
 inherits = "Base"
