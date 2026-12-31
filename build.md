@@ -1,6 +1,6 @@
-Patches: MorpheApp/morphe-patches/patches-2.9.0-dev.7.mpp
-Patches changelog: https://github.com/MorpheApp/morphe-patches/releases/tag/v2.9.0-dev.7
-CLI: MorpheApp/morphe-cli/morphe-desktop-2.10.0-dev.3-all.jar
+Patches: MorpheApp/morphe-patches/patches-2.9.0-dev.8.mpp
+Patches changelog: https://github.com/MorpheApp/morphe-patches/releases/tag/v2.9.0-dev.8
+CLI: MorpheApp/morphe-cli/morphe-desktop-2.10.0-dev.5-all.jar
 Upload needed: YT-Music-Morphe 9.40.51 (com.google.android.apps.youtube.music-9.40.51-arm64-v8a.apk) - built with fallback 9.35.54
 YT-Music-Morphe: 9.35.54
 Upload needed: YouTube-Morphe 21.40.166 (com.google.android.youtube-21.40.166-all.apk) - built with fallback 21.35.448
